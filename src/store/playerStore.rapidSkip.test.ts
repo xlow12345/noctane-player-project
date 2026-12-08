@@ -11,18 +11,20 @@ it("keeps the final Skip selected when older MPV replies and terminal events arr
   const pending: {
     playbackRequestId: string;
     videoId: string;
+    selectionOrder: { clientId: number; sequence: number };
     resolve: (generation: number) => void;
     reject: (error: Error) => void;
   }[] = [];
   vi.mocked(invoke).mockImplementation((command, args) => {
-    if (command === "player_available") return Promise.resolve(true);
+    if (command === "player_prepare") return Promise.resolve(7);
     if (command === "player_play") {
-      const { playbackRequestId, request } = args as {
+      const { playbackRequestId, request, selectionOrder } = args as {
         playbackRequestId: string;
         request: { providerId: string };
+        selectionOrder: { clientId: number; sequence: number };
       };
       return new Promise<number>((resolve, reject) => {
-        pending.push({ playbackRequestId, videoId: request.providerId, resolve, reject });
+        pending.push({ playbackRequestId, videoId: request.providerId, selectionOrder, resolve, reject });
       });
     }
     return Promise.resolve();
@@ -62,6 +64,11 @@ it("keeps the final Skip selected when older MPV replies and terminal events arr
   player.next();
   await vi.waitFor(() => expect(pending).toHaveLength(3));
   expect(pending.map(({ videoId }) => videoId)).toEqual(["first", "second", "final"]);
+  expect(pending.map(({ selectionOrder }) => selectionOrder)).toEqual([
+    { clientId: 7, sequence: 1 },
+    { clientId: 7, sequence: 2 },
+    { clientId: 7, sequence: 3 },
+  ]);
 
   emit(0, { type: "ended" });
   emit(1, { type: "error", message: "old stream failed" });

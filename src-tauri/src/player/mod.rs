@@ -260,6 +260,23 @@ pub async fn player_available(player: State<'_, Player>) -> AppResult<bool> {
     Ok(player.available().await)
 }
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackSelection {
+    client_id: u64,
+    sequence: u64,
+}
+
+/// Checks availability and registers the WebView that will send ordered playback selections.
+#[tauri::command]
+pub async fn player_prepare(player: State<'_, Player>) -> AppResult<Option<u64>> {
+    #[cfg(any(windows, target_os = "linux"))]
+    if player.available().await {
+        return Ok(Some(player.engine()?.register_playback_client()));
+    }
+    Ok(None)
+}
+
 /// Cache-aware resolution for explicitly played catalog tracks.
 /// Checks for a valid local cached audio file first (safe, in-root, ready, existing, size-matched).
 /// On hit, updates last_accessed_at (best-effort, non-fatal) and returns the local file path.
@@ -301,14 +318,27 @@ pub async fn player_play(
     volume: f64,
     playback_request_id: Option<String>,
     client_to_command_dispatch_ms: Option<u64>,
+    selection_order: Option<PlaybackSelection>,
 ) -> AppResult<u64> {
     let start = Instant::now();
+    let op_id = playback_request_id.unwrap_or_else(new_op_id);
     #[cfg(any(windows, target_os = "linux"))]
     let (engine, generation) = {
         let engine = player.engine()?;
-        (engine, engine.reserve_playback())
+        let generation = engine.reserve_selection(selection_order).map_err(|failure| {
+            if let Some(logger) = crate::perf_logging::get() {
+                logger.log(PerfEntry {
+                    op_id: op_id.clone(),
+                    elapsed_ms: start.elapsed().as_millis(),
+                    provider: None,
+                    event: "playback.selection_rejected".to_string(),
+                    details: Some("reason=replaced_before_admission".into()),
+                });
+            }
+            engine_error(failure.to_string())
+        })?;
+        (engine, generation)
     };
-    let op_id = playback_request_id.unwrap_or_else(new_op_id);
     let provider_label = match &request {
         PlayRequest::Catalog { provider, .. } => format!("{:?}", provider),
         PlayRequest::Local { .. } => "local".to_string(),
@@ -491,9 +521,12 @@ pub async fn player_resume(player: State<'_, Player>) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub async fn player_stop(player: State<'_, Player>) -> AppResult<()> {
+pub async fn player_stop(
+    player: State<'_, Player>,
+    selection_order: Option<PlaybackSelection>,
+) -> AppResult<()> {
     #[cfg(any(windows, target_os = "linux"))]
-    return player.engine()?.stop().await.map_err(engine_error);
+    return player.engine()?.stop(selection_order).await.map_err(engine_error);
     #[cfg(not(any(windows, target_os = "linux")))]
     player.engine().map(|_| ())
 }

@@ -249,7 +249,7 @@ async fn local_http_ready_stream_is_shared_prefetched_and_reused() {
     assert_eq!(f.calls("joined"), [0]);
     assert!(shared.ready_at.unwrap() <= Instant::now());
 
-    f.engine.stop().await.unwrap();
+    f.engine.stop(None).await.unwrap();
     assert!(f.play("joined").await.unwrap() > generation);
     assert_eq!(f.hits("/ready"), [200, 200]);
     assert_eq!(f.calls("joined"), [0]);
@@ -294,7 +294,7 @@ async fn local_http_replacement_stop_crash_and_expiry_cancel_early_loads() {
 
     let (stopped, ()) = tokio::join!(f.play("old"), async {
         f.wait_until_active(next).await;
-        f.engine.stop().await.unwrap();
+        f.engine.stop(None).await.unwrap();
     });
     assert!(stopped.unwrap_err().contains("replaced"));
 
@@ -451,6 +451,67 @@ async fn rapid_skips_play_only_the_final_track_while_older_extractions_are_pendi
     assert!(cache.get("second").is_none());
     assert_eq!(cache.playback_sem.available_permits(), 1);
     assert!(extractions.try_recv().is_err());
+    f.engine.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "requires installed Linux mpv"]
+async fn late_delivery_of_an_older_selection_cannot_replace_the_latest_mpv_load() {
+    let f = Fixture::new().await;
+    assert!(f.engine.check_ipc().await);
+    let client_id = f.engine.register_playback_client();
+    let selection = |sequence| {
+        Some(PlaybackSelection {
+            client_id,
+            sequence,
+        })
+    };
+    let (begin, mut began) = mpsc::unbounded_channel();
+    let (release, proceed) = oneshot::channel();
+    let proceed = StdMutex::new(Some(proceed));
+    let address = f.address;
+    f.engine
+        .yt_dlp_cache
+        .set_test_extract(Some(Arc::new(move |id, _| {
+            begin.send(id).unwrap();
+            proceed
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .blocking_recv()
+                .unwrap();
+            Ok(format!("http://{address}/latest"))
+        })));
+
+    let latest = f.engine.reserve_selection(selection(2)).unwrap();
+    let (result, ()) = tokio::join!(
+        f.engine.play_reserved(
+            latest,
+            Target::Url("https://www.youtube.com/watch?v=latest".into()),
+            &[],
+            0.2,
+            "latest".into(),
+            None,
+        ),
+        async {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), began.recv())
+                    .await
+                    .unwrap(),
+                Some("latest".into())
+            );
+            assert_eq!(
+                f.engine.reserve_selection(selection(1)),
+                Err(Failure::Replaced)
+            );
+            release.send(()).unwrap();
+        },
+    );
+    assert_eq!(result.unwrap(), latest);
+    assert_eq!(f.engine.shared.active_playback_id().generation, latest);
+    assert_eq!(f.hits("/latest"), [200]);
+    assert!(began.try_recv().is_err());
     f.engine.shutdown().await;
 }
 

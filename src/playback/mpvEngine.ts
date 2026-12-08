@@ -22,6 +22,7 @@ export class MpvEngine implements AudioEngine {
   readonly kind = "mpv" as const;
   private handlers: EngineHandlers | null = null;
   private listening = false;
+  private sequence = 0;
   private playback: {
     playbackRequestId: string;
     provider: string | null;
@@ -30,6 +31,12 @@ export class MpvEngine implements AudioEngine {
     loggedProgress: boolean;
     loggedPlaying: boolean;
   } | null = null;
+
+  constructor(private readonly clientId: number) {}
+
+  private nextSelection() {
+    return { clientId: this.clientId, sequence: ++this.sequence };
+  }
 
   attach(handlers: EngineHandlers): void {
     this.handlers = handlers;
@@ -95,6 +102,7 @@ export class MpvEngine implements AudioEngine {
         volume,
         playbackRequestId,
         clientToCommandDispatchMs,
+        selectionOrder: this.nextSelection(),
       });
       if (this.playback !== play) return;
       play.generation = generation;
@@ -120,18 +128,19 @@ export class MpvEngine implements AudioEngine {
   resume = () => this.call("player_resume");
   stop = () => {
     this.playback = null;
-    return this.call("player_stop");
+    return this.call("player_stop", { selectionOrder: this.nextSelection() });
   };
   seek = (positionMs: number) => this.call("player_seek", { positionMs: Math.max(0, Math.round(positionMs)) });
   setVolume = (volume: number) => this.call("player_set_volume", { volume });
   setMuted = (muted: boolean) => this.call("player_set_muted", { muted });
 }
 
-/** True when the backend found its bundled mpv. */
-export async function mpvAvailable(): Promise<boolean> {
+/** Prepares the native backend and gets a new playback client ID after a WebView reload. */
+export async function prepareMpv(): Promise<MpvEngine | null> {
   try {
-    return await invoke<boolean>("player_available");
+    const clientId = await invoke<number | null>("player_prepare");
+    return clientId == null ? null : new MpvEngine(clientId);
   } catch {
-    return false;
+    return null;
   }
 }

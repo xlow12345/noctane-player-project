@@ -243,6 +243,7 @@ pub fn run() {
             commands::artwork_cache_release_lease,
             commands::artwork_cache_heartbeat_lease,
             player::player_available,
+            player::player_prepare,
             player::player_play,
             player::player_pause,
             player::player_resume,

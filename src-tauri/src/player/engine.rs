@@ -32,7 +32,7 @@ use tokio::sync::{mpsc, oneshot, watch, Mutex, Notify, OwnedSemaphorePermit};
 use super::cached_use::CachedUseTracker;
 use super::protocol::*;
 use super::stream::{ExtractedStream, ExtractionMode, Failure, ResolvedStream};
-use super::PrefetchDisposition;
+use super::{PlaybackSelection, PrefetchDisposition};
 use crate::perf_logging::{new_op_id, PerfEntry};
 
 /// Write a diagnostic entry to the persistent performance log.
@@ -548,6 +548,7 @@ pub struct Engine {
     path: PathBuf,
     yt_dlp: Option<PathBuf>,
     yt_dlp_cache: Arc<YtDlpStreamCache>,
+    playback_selection: StdMutex<PlaybackSelection>,
     app: AppEmitter,
     shared: Arc<Shared>,
     session: Mutex<Option<Session>>,
@@ -1118,6 +1119,7 @@ impl Engine {
             path,
             yt_dlp,
             yt_dlp_cache: Arc::new(YtDlpStreamCache::new(2)),
+            playback_selection: StdMutex::default(),
             app: AppEmitter::Real(app),
             shared: Arc::new(Shared {
                 generation: AtomicU64::new(0),
@@ -1610,6 +1612,37 @@ impl Engine {
         self.shared.reserve_playback()
     }
 
+    pub(super) fn register_playback_client(&self) -> u64 {
+        let mut current = self.playback_selection.lock().unwrap();
+        current.client_id += 1;
+        current.sequence = 0;
+        current.client_id
+    }
+
+    pub(super) fn reserve_selection(
+        &self,
+        selection: Option<PlaybackSelection>,
+    ) -> Result<u64, Failure> {
+        self.admit_selection(selection, || self.reserve_playback())
+    }
+
+    fn admit_selection<T>(
+        &self,
+        selection: Option<PlaybackSelection>,
+        reserve: impl FnOnce() -> T,
+    ) -> Result<T, Failure> {
+        let Some(selection) = selection else {
+            return Ok(reserve());
+        };
+        let mut current = self.playback_selection.lock().unwrap();
+        if selection.client_id != current.client_id || selection.sequence <= current.sequence {
+            return Err(Failure::Replaced);
+        }
+        // Keep the frontend order check and generation update atomic with respect to other selections.
+        current.sequence = selection.sequence;
+        Ok(reserve())
+    }
+
     #[cfg(any(test, debug_assertions))]
     pub(super) async fn play(
         &self,
@@ -2089,11 +2122,13 @@ impl Engine {
         .map(|_| ())
     }
 
-    pub async fn stop(&self) -> Result<(), String> {
+    pub(super) async fn stop(&self, selection: Option<PlaybackSelection>) -> Result<(), String> {
         // Bump the generation so a late end-of-file from the old track is ignored.
         // Keep the mpv session alive (--idle=yes) so the next play() reuses it
         // instead of spawning a new process.
-        let (stopped_generation, next_generation) = self.shared.stop_playback();
+        let (stopped_generation, next_generation) = self
+            .admit_selection(selection, || self.shared.stop_playback())
+            .map_err(|failure| failure.to_string())?;
         // Dispose exact stopped generation (idempotent, no-op if uncached/unknown).
         if let Some(tracker) = &self.cached_use {
             if stopped_generation != 0 {
@@ -2704,11 +2739,45 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::Notify;
 
+    #[tokio::test]
+    async fn stale_selection_cannot_reserve_or_stop_after_a_newer_selection() {
+        let engine = test_engine();
+        let client_id = engine.register_playback_client();
+        let order = |sequence| {
+            Some(PlaybackSelection {
+                client_id,
+                sequence,
+            })
+        };
+        let latest = engine.reserve_selection(order(2)).unwrap();
+
+        assert_eq!(engine.reserve_selection(order(1)), Err(Failure::Replaced));
+        assert_eq!(engine.reserve_selection(order(2)), Err(Failure::Replaced));
+        assert_eq!(
+            engine.stop(order(1)).await.unwrap_err(),
+            Failure::Replaced.to_string()
+        );
+        assert_eq!(engine.shared.generation.load(Ordering::SeqCst), latest);
+
+        engine.stop(order(3)).await.unwrap();
+        assert_eq!(engine.reserve_selection(order(2)), Err(Failure::Replaced));
+        let new_client_id = engine.register_playback_client();
+        assert_eq!(engine.reserve_selection(order(4)), Err(Failure::Replaced));
+        let generation = engine
+            .reserve_selection(Some(PlaybackSelection {
+                client_id: new_client_id,
+                sequence: 1,
+            }))
+            .unwrap();
+        assert_eq!(generation, latest + 2);
+    }
+
     pub(super) fn test_engine() -> Engine {
         Engine {
             path: PathBuf::from("mpv"),
             yt_dlp: None,
             yt_dlp_cache: Arc::new(YtDlpStreamCache::new(2)),
+            playback_selection: StdMutex::default(),
             app: AppEmitter::Disabled,
             shared: Arc::new(Shared {
                 generation: AtomicU64::new(0),
@@ -3874,7 +3943,7 @@ mod tests {
             peer.write_all(reply.as_bytes()).await.unwrap();
             v
         });
-        engine.stop().await.unwrap();
+        engine.stop(None).await.unwrap();
         let cmd = responder.await.unwrap();
         assert_eq!(cmd["command"][0], "stop");
         assert_eq!(
@@ -4744,7 +4813,7 @@ mod tests {
             *slot = Some(session);
         }
         let responder = respond_ok_n(&mut peer, 1);
-        engine.stop().await.unwrap();
+        engine.stop(None).await.unwrap();
         let _ = responder.await;
         let active = engine.shared.snapshot_active();
         assert_eq!(
@@ -5496,7 +5565,7 @@ mod tests {
 
         // Interleave stop while play is in-flight (awaiting volume reply), pinned to same session.
         let eng_stop = Arc::clone(&eng);
-        let stop = tokio::spawn(async move { eng_stop.stop().await });
+        let stop = tokio::spawn(async move { eng_stop.stop(None).await });
 
         // Explicit sync: stop command written (stop raced/interleaved).
         let stop_line = read_one_line(&mut peer).await;

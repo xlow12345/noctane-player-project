@@ -595,7 +595,7 @@ export function prefetchUpcomingYtmTracks(queue: PlayerTrack[], index: number) {
 }
 import type { AudioEngine } from "@/playback/engine";
 import { HtmlEngine, readStoredVolume, storeVolume } from "@/playback/htmlEngine";
-import { MpvEngine, mpvAvailable } from "@/playback/mpvEngine";
+import { prepareMpv } from "@/playback/mpvEngine";
 import type { PlayerTrack } from "@/playback/types";
 import { recommendTracks, toPlayerTracks, trackToSeed } from "@/playback/recommendations";
 
@@ -699,7 +699,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   /** Picks mpv when the backend has it, otherwise the browser fallback, and wires its events. */
   function ensureEngine(): Promise<AudioEngine> {
     enginePromise ??= (async () => {
-      const chosen: AudioEngine = (await mpvAvailable()) ? new MpvEngine() : new HtmlEngine();
+      const chosen: AudioEngine = (await prepareMpv()) ?? new HtmlEngine();
       chosen.attach({
         onProgress: (positionMs, durationMs) => {
           const track = get().queue[get().index];
