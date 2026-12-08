@@ -303,6 +303,11 @@ pub async fn player_play(
     client_to_command_dispatch_ms: Option<u64>,
 ) -> AppResult<u64> {
     let start = Instant::now();
+    #[cfg(any(windows, target_os = "linux"))]
+    let (engine, generation) = {
+        let engine = player.engine()?;
+        (engine, engine.reserve_playback())
+    };
     let op_id = playback_request_id.unwrap_or_else(new_op_id);
     let provider_label = match &request {
         PlayRequest::Catalog { provider, .. } => format!("{:?}", provider),
@@ -340,7 +345,6 @@ pub async fn player_play(
     let resolve_start = Instant::now();
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let engine = player.engine()?;
         // Determine validated cached handoff target before selecting playback source.
         // Registration happens only after validation, selection, and engine provides generation+session ID.
         let cached_handoff: Option<PathBuf> = match &request {
@@ -421,7 +425,8 @@ pub async fn player_play(
         // Time engine.play() phases separately
         let engine_start = Instant::now();
         let result = engine
-            .play(
+            .play_reserved(
+                generation,
                 target,
                 &headers,
                 volume,

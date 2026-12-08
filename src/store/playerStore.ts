@@ -746,17 +746,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const eng = await ensureEngine();
       if (token !== loadToken) return;
 
-      // Prioritize resolving the selected/current YTM track (reuses same engine YtDlpCache as play;
-      // backend dedupes so row-mount/prefetch races do not spawn duplicate yt-dlp processes).
-      // Fire-and-forget: do not delay playback; play path will wait/reuse if already in-flight or hit cache.
-      if (track.source.kind === "catalog" && track.source.provider === "youtubemusic") {
-        requestYtDlpPrefetch(track.source.providerId, "high", "high_priority_play");
-      }
-
-      // Prefetch next 1-2 upcoming YTM tracks as early as queue/current index are known.
+      // Play owns the selected track's extraction so Skip can cancel it. Only prefetch upcoming tracks.
+      const playing = eng.play(track, get().volume, requestStartedAt);
       prefetchUpcomingYtmTracks(get().queue, get().index);
-
-      await eng.play(track, get().volume, requestStartedAt);
+      await playing;
       if (token !== loadToken) return;
       if (get().muted) void eng.setMuted(true).catch(() => {});
       beginReport(track);
@@ -812,7 +805,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       // No more tracks in queue. If autoplay is on, try to extend first.
       const { autoplay } = get();
       if (autoplay) {
+        const token = loadToken;
         void get().ensureQueueHasTracks().then(() => {
+          if (token !== loadToken) return;
           const { queue, index } = get();
           if (queue.length > index + 1) {
             set({ index: index + 1, finished: false, status: "loading" });
@@ -899,7 +894,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Nothing left to play. If autoplay is on, try to extend.
         const { autoplay } = get();
         if (autoplay) {
+          const token = loadToken;
           void get().ensureQueueHasTracks().then(() => {
+            if (token !== loadToken) return;
             const { queue, index } = get();
             if (queue.length > index + 1) {
               set({ index: index + 1, finished: false, status: "loading" });

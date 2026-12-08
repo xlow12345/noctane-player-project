@@ -340,6 +340,122 @@ async fn local_http_replacement_stop_crash_and_expiry_cancel_early_loads() {
 
 #[tokio::test]
 #[ignore = "requires installed Linux mpv"]
+async fn rapid_skips_play_only_the_final_track_while_older_extractions_are_pending() {
+    let f = Arc::new(Fixture::new().await);
+    assert!(f.engine.check_ipc().await);
+    let cache = &f.engine.yt_dlp_cache;
+    let (started, mut extractions) = mpsc::unbounded_channel();
+    let server = f.address;
+    cache.set_test_extract(Some(Arc::new(move |id, _| {
+        let (release, proceed) = oneshot::channel();
+        started.send((id.clone(), release)).unwrap();
+        proceed
+            .blocking_recv()
+            .map_err(|_| "test ended".to_string())?;
+        Ok(format!("http://{server}/{id}"))
+    })));
+    async fn next_extraction(
+        extractions: &mut mpsc::UnboundedReceiver<(String, oneshot::Sender<()>)>,
+        expected: &str,
+    ) -> oneshot::Sender<()> {
+        let (id, release) = tokio::time::timeout(Duration::from_secs(2), extractions.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(id, expected);
+        release
+    }
+    let play = |id| {
+        let fixture = f.clone();
+        tokio::spawn(async move { fixture.play(id).await })
+    };
+    let replaced = |play: tokio::task::JoinHandle<Result<u64, String>>| async {
+        let error = tokio::time::timeout(Duration::from_secs(2), play)
+            .await
+            .expect("replacement must resolve before the extractor is released")
+            .unwrap()
+            .unwrap_err();
+        assert!(error.contains("replaced"), "{error}");
+    };
+
+    assert_eq!(
+        f.engine.prefetch_yt_dlp("first", None, None).await.unwrap(),
+        PrefetchDisposition::Started
+    );
+    let release_first = next_extraction(&mut extractions, "first").await;
+    let first = play("first");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while cache.in_flight.lock().unwrap()["first"]
+            .result
+            .receiver_count()
+            != 1
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let second = play("second");
+    let release_second = next_extraction(&mut extractions, "second").await;
+    replaced(first).await;
+
+    let info = f.metadata("unready", "/unready", Duration::from_secs(20));
+    let unready_stream =
+        ResolvedStream::new(serde_json::from_value(info).unwrap(), cache.ttl).unwrap();
+    cache
+        .cache
+        .lock()
+        .unwrap()
+        .insert("unready".into(), Arc::new(unready_stream));
+    let previous = f.engine.shared.active_playback_id().generation;
+    let unready = play("unready");
+    f.wait_until_active(previous).await;
+    replaced(second).await;
+
+    // An older command whose target resolution finishes late must also be rejected.
+    let delayed = f.engine.reserve_playback();
+    let last = play("last");
+    let release_last = next_extraction(&mut extractions, "last").await;
+    replaced(unready).await;
+    assert!(!cache.in_flight.lock().unwrap().contains_key("second"));
+    release_last.send(()).unwrap();
+    let generation = tokio::time::timeout(Duration::from_secs(2), last)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let delayed_error = f
+        .engine
+        .play_reserved(
+            delayed,
+            Target::Url("https://www.youtube.com/watch?v=delayed".into()),
+            &[],
+            0.2,
+            "delayed".into(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(delayed_error.contains("replaced"));
+
+    // The genuine background extraction can finish and populate the cache after MPV starts.
+    release_first.send(()).unwrap();
+    release_second.send(()).unwrap();
+    f.wait_until_cached("first").await;
+    assert_eq!(f.engine.shared.active_playback_id().generation, generation);
+    assert_eq!(f.hits("/last"), [200]);
+    for path in ["/first", "/second", "/unready", "/delayed"] {
+        assert!(f.hits(path).is_empty(), "{path} reached MPV");
+    }
+    assert!(cache.get("second").is_none());
+    assert_eq!(cache.playback_sem.available_permits(), 1);
+    assert!(extractions.try_recv().is_err());
+    f.engine.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "requires installed Linux mpv"]
 async fn local_http_recovery_and_timeouts_remain_bounded() {
     let f = Fixture::new().await;
     for (vid, status, initial_hits) in [("forbidden", 403, 2), ("missing", 404, 1)] {

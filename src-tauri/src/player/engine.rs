@@ -191,13 +191,16 @@ impl Shared {
 
     fn begin_playback(
         &self,
+        generation: u64,
         session_id: u64,
         op_id: String,
         starting_stream: bool,
-    ) -> (PlaybackId, u64) {
+    ) -> Result<(PlaybackId, u64), Failure> {
         let mut active = self.active.lock().unwrap();
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return Err(Failure::Replaced);
+        }
         let previous = active.id.generation;
-        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let id = PlaybackId {
             generation,
             session_id,
@@ -208,16 +211,23 @@ impl Shared {
             starting_stream,
             ..ActivePlayback::default()
         };
-        self.playback_changed.notify_waiters();
-        (id, previous)
+        Ok((id, previous))
     }
 
-    fn stop_playback(&self) -> u64 {
+    fn reserve_playback(&self) -> u64 {
+        let _active = self.active.lock().unwrap();
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.playback_changed.notify_waiters();
+        generation
+    }
+
+    fn stop_playback(&self) -> (u64, u64) {
         let mut active = self.active.lock().unwrap();
-        let previous = self.generation.fetch_add(1, Ordering::SeqCst);
+        let previous = active.id.generation;
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         *active = ActivePlayback::default();
         self.playback_changed.notify_waiters();
-        previous
+        (previous, generation)
     }
 
     fn clear_active_playback(&self) {
@@ -290,7 +300,9 @@ async fn submit_loadfile(
         let first_write = std::future::poll_fn(|cx| {
             // Replacement and stop take this same lock. Hold it for a single nonblocking poll.
             let active = shared.active.lock().unwrap();
-            if active.id != playback {
+            if active.id != playback
+                || shared.generation.load(Ordering::SeqCst) != playback.generation
+            {
                 return Poll::Ready(Ok(None));
             }
             Pin::new(&mut *writer)
@@ -578,6 +590,7 @@ struct YtDlpStreamCache {
     ttl: Duration,
     in_flight: StdMutex<HashMap<String, ExtractionFlight>>,
     prefetch_sem: Arc<tokio::sync::Semaphore>,
+    playback_sem: tokio::sync::Semaphore,
     #[cfg(test)]
     test_extract: StdMutex<Option<TestExtraction>>,
 }
@@ -589,6 +602,7 @@ impl YtDlpStreamCache {
             ttl: Duration::from_secs(600),
             in_flight: StdMutex::new(HashMap::new()),
             prefetch_sem: Arc::new(tokio::sync::Semaphore::new(prefetch_permits)),
+            playback_sem: tokio::sync::Semaphore::new(1),
             #[cfg(test)]
             test_extract: StdMutex::new(None),
         }
@@ -712,6 +726,31 @@ impl YtDlpStreamCache {
         flight.result.send_replace(Some(result));
     }
 
+    fn remove_abandoned(
+        &self,
+        video_id: &str,
+        flight: &ExtractionFlight,
+        predecessor: Option<&ExtractionFlight>,
+    ) -> bool {
+        let mut in_flight = self.in_flight.lock().unwrap();
+        if flight.result.receiver_count() != 0 {
+            return false;
+        }
+        if in_flight
+            .get(video_id)
+            .is_some_and(|current| current.result.same_channel(&flight.result))
+        {
+            if let Some(previous) =
+                predecessor.filter(|previous| previous.result.borrow().is_none())
+            {
+                in_flight.insert(video_id.to_owned(), previous.clone());
+            } else {
+                in_flight.remove(video_id);
+            }
+        }
+        true
+    }
+
     async fn run_leader(
         self: Arc<Self>,
         video_id: String,
@@ -719,7 +758,7 @@ impl YtDlpStreamCache {
         prefetch_permit: Option<OwnedSemaphorePermit>,
         prefetch_correlation: Option<String>,
         flight: ExtractionFlight,
-        predecessor: Option<watch::Receiver<Option<StreamResult>>>,
+        predecessor: Option<(ExtractionFlight, watch::Receiver<Option<StreamResult>>)>,
     ) {
         struct LeaderGuard {
             cache: Arc<YtDlpStreamCache>,
@@ -753,8 +792,18 @@ impl YtDlpStreamCache {
             finished: false,
         };
         let mode = guard.flight.mode;
-        if let Some(mut predecessor) = predecessor {
-            let _ = predecessor.wait_for(Option::is_some).await;
+        if let Some((previous, mut result)) = predecessor {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = guard.flight.result.closed() => {
+                        if self.remove_abandoned(&video_id, &guard.flight, Some(&previous)) {
+                            return;
+                        }
+                    }
+                    _ = result.wait_for(Option::is_some) => break,
+                }
+            }
         }
 
         if let Some(cached) = self.get_compatible(&video_id, mode) {
@@ -771,16 +820,44 @@ impl YtDlpStreamCache {
         }
 
         let start = Instant::now();
-        let mut result = self.extract(&video_id, &yt_dlp_path, mode).await;
-        if let Err(failure) = result {
-            log_stream_failure("extract", failure, 1, None, None);
-            if failure.transient() || failure == Failure::Expired {
-                result = self.extract(&video_id, &yt_dlp_path, mode).await;
-                if let Err(failure) = result {
-                    log_stream_failure("extract", failure, 2, None, None);
+        let background = prefetch_permit.is_some();
+        let resolve = async {
+            let _slot = if background {
+                None
+            } else {
+                Some(
+                    self.playback_sem
+                        .acquire()
+                        .await
+                        .expect("playback semaphore is never closed"),
+                )
+            };
+            let mut result = self.extract(&video_id, &yt_dlp_path, mode).await;
+            if let Err(failure) = result {
+                log_stream_failure("extract", failure, 1, None, None);
+                if failure.transient() || failure == Failure::Expired {
+                    result = self.extract(&video_id, &yt_dlp_path, mode).await;
+                    if let Err(failure) = result {
+                        log_stream_failure("extract", failure, 2, None, None);
+                    }
                 }
             }
-        }
+            result
+        };
+        tokio::pin!(resolve);
+        let result = loop {
+            tokio::select! {
+                biased;
+                _ = guard.flight.result.closed(), if !background => {
+                    // A joiner can arrive after closed() wakes. Recheck under the flight lock.
+                    if self.remove_abandoned(&video_id, &guard.flight, None) {
+                        perf_log("yt-dlp extraction abandoned", Some(&format!("video_id={video_id} mode={mode:?}")), None);
+                        return;
+                    }
+                }
+                result = &mut resolve => break result,
+            }
+        };
         let result = result.map(|mut stream| {
             stream.extraction_mode = mode;
             Arc::new(stream)
@@ -844,7 +921,8 @@ impl YtDlpStreamCache {
             } else {
                 // Reserve one checked successor. It waits for the unchecked extraction
                 // to finish, and all other checked callers join the reservation.
-                let predecessor = existing.map(|flight| flight.result.subscribe());
+                let predecessor =
+                    existing.map(|flight| (flight.clone(), flight.result.subscribe()));
                 let flight = ExtractionFlight::new(mode);
                 let rx = flight.result.subscribe();
                 inflight.insert(video_id.to_string(), flight.clone());
@@ -991,10 +1069,23 @@ enum AppEmitter {
 }
 
 impl AppEmitter {
-    fn emit_player(&self, event: &PlayerEvent) {
+    fn emit_player(&self, event: &PlayerEvent, playback_request_id: Option<&str>) {
         match self {
             AppEmitter::Real(app) => {
-                let _ = app.emit(EVENT, event);
+                #[derive(Clone, Serialize)]
+                #[serde(rename_all = "camelCase")]
+                struct PlaybackEvent<'a> {
+                    #[serde(flatten)]
+                    event: &'a PlayerEvent,
+                    playback_request_id: Option<&'a str>,
+                }
+                let _ = app.emit(
+                    EVENT,
+                    PlaybackEvent {
+                        event,
+                        playback_request_id,
+                    },
+                );
             }
             #[cfg(test)]
             AppEmitter::Disabled => {}
@@ -1010,8 +1101,8 @@ impl AppEmitter {
     }
 }
 
-fn emit(app: &AppEmitter, event: &PlayerEvent) {
-    app.emit_player(event);
+fn emit(app: &AppEmitter, event: &PlayerEvent, playback_request_id: Option<&str>) {
+    app.emit_player(event, playback_request_id);
 }
 
 impl Engine {
@@ -1515,8 +1606,33 @@ impl Engine {
     ///
     /// For YouTube Music watch URLs, the stream is pre-resolved via yt-dlp before
     /// loadfile so mpv doesn't spawn yt-dlp internally (which adds 3-5 seconds).
-    pub async fn play(
+    pub(super) fn reserve_playback(&self) -> u64 {
+        self.shared.reserve_playback()
+    }
+
+    #[cfg(any(test, debug_assertions))]
+    pub(super) async fn play(
         &self,
+        target: Target,
+        headers: &[(String, String)],
+        volume: f64,
+        playback_op_id: String,
+        cached_blob_for_engine: Option<PathBuf>,
+    ) -> Result<u64, String> {
+        self.play_reserved(
+            self.reserve_playback(),
+            target,
+            headers,
+            volume,
+            playback_op_id,
+            cached_blob_for_engine,
+        )
+        .await
+    }
+
+    pub(super) async fn play_reserved(
+        &self,
+        generation: u64,
         target: Target,
         headers: &[(String, String)],
         volume: f64,
@@ -1535,6 +1651,9 @@ impl Engine {
         }
 
         // Ensure target session exists (may start/replace mpv session; does not hold mutex across waits).
+        if self.shared.generation.load(Ordering::SeqCst) != generation {
+            return Err(Failure::Replaced.to_string());
+        }
         let session_id = self.ensure_session_id().await?;
 
         let youtube_video = match &target {
@@ -1543,10 +1662,15 @@ impl Engine {
                 .and_then(|query| query.split('&').next()),
             Target::File(_) => None,
         };
-        let (playback_id, prev_gen) =
-            self.shared
-                .begin_playback(session_id, playback_op_id.clone(), youtube_video.is_some());
-        let generation = playback_id.generation;
+        let (playback_id, prev_gen) = self
+            .shared
+            .begin_playback(
+                generation,
+                session_id,
+                playback_op_id.clone(),
+                youtube_video.is_some(),
+            )
+            .map_err(|failure| failure.to_string())?;
 
         // Cached-use ownership lifecycle:
         // - Registration must succeed before cached playback submission and is associated with exact
@@ -1578,6 +1702,7 @@ impl Engine {
                 status: Status::Loading,
                 generation,
             },
+            Some(&playback_op_id),
         );
 
         // Helper: classify cached submission failures for pinned commands to session_id.
@@ -1731,19 +1856,23 @@ impl Engine {
                     let cache_hit = self.yt_dlp_cache.get_compatible(video_id, mode).is_some();
                     let joined =
                         !cache_hit && self.yt_dlp_cache.has_compatible_flight(video_id, mode);
-                    let resolved = self
-                        .yt_dlp_cache
-                        .resolve_for_play(video_id, yt_dlp.clone(), mode)
-                        .await
-                        .inspect_err(|failure| {
-                            log_stream_failure(
-                                "resolve",
-                                *failure,
-                                attempt,
-                                Some(id.generation),
-                                Some(op_id),
-                            )
-                        })?;
+                    let resolve =
+                        self.yt_dlp_cache
+                            .resolve_for_play(video_id, yt_dlp.clone(), mode);
+                    let resolved = tokio::select! {
+                        biased;
+                        failure = self.wait_for_playback_change(id) => Err(failure),
+                        result = resolve => result,
+                    }
+                    .inspect_err(|failure| {
+                        log_stream_failure(
+                            "resolve",
+                            *failure,
+                            attempt,
+                            Some(id.generation),
+                            Some(op_id),
+                        )
+                    })?;
                     let ms = resolve_start.elapsed().as_millis();
                     resolve_ms += ms;
                     let client = resolved.client.unwrap_or("unknown");
@@ -1838,6 +1967,19 @@ impl Engine {
         unreachable!("one replay and one refresh exhaust the recovery budget");
     }
 
+    async fn wait_for_playback_change(&self, id: PlaybackId) -> Failure {
+        loop {
+            let changed = self.shared.playback_changed.notified();
+            if self.shared.generation.load(Ordering::SeqCst) != id.generation {
+                return Failure::Replaced;
+            }
+            if self.shared.active_playback_id() != id || !self.shared.alive.load(Ordering::SeqCst) {
+                return Failure::Ipc;
+            }
+            changed.await;
+        }
+    }
+
     async fn wait_for_stream_readiness(
         &self,
         id: PlaybackId,
@@ -1873,7 +2015,7 @@ impl Engine {
         let (tx, mut rx) = watch::channel(None);
         {
             let mut active = self.shared.active.lock().unwrap();
-            if active.id != id {
+            if active.id != id || self.shared.generation.load(Ordering::SeqCst) != id.generation {
                 return Err(Failure::Replaced);
             }
             active.entry = None;
@@ -1906,12 +2048,18 @@ impl Engine {
         .map_err(|_| ipc_error())?;
         let pause_ms = start.elapsed().as_millis();
 
-        let outcome =
-            match tokio::time::timeout(STREAM_START_TIMEOUT, rx.wait_for(Option::is_some)).await {
+        let outcome = tokio::select! {
+            biased;
+            failure = self.wait_for_playback_change(id) => Err(failure),
+            result = tokio::time::timeout(STREAM_START_TIMEOUT, rx.wait_for(Option::is_some)) => match result {
                 Ok(Ok(outcome)) => outcome.expect("matched a startup outcome"),
                 Ok(Err(_)) => Err(ipc_error()),
                 Err(_) => Err(Failure::Timeout),
-            };
+            },
+        };
+        if self.shared.generation.load(Ordering::SeqCst) != id.generation {
+            return Err(Failure::Replaced);
+        }
         outcome.map(|()| (load_ms, pause_ms))
     }
 
@@ -1945,8 +2093,7 @@ impl Engine {
         // Bump the generation so a late end-of-file from the old track is ignored.
         // Keep the mpv session alive (--idle=yes) so the next play() reuses it
         // instead of spawning a new process.
-        let stopped_generation = self.shared.stop_playback();
-        let next_generation = stopped_generation.saturating_add(1);
+        let (stopped_generation, next_generation) = self.shared.stop_playback();
         // Dispose exact stopped generation (idempotent, no-op if uncached/unknown).
         if let Some(tracker) = &self.cached_use {
             if stopped_generation != 0 {
@@ -2293,6 +2440,7 @@ async fn read_loop<R>(
                 generation,
                 message: "the audio engine stopped unexpectedly".into(),
             },
+            active.playback_op_id.as_deref(),
         );
     }
     emit(
@@ -2301,6 +2449,7 @@ async fn read_loop<R>(
             status: Status::Idle,
             generation,
         },
+        active.playback_op_id.as_deref(),
     );
 }
 
@@ -2372,7 +2521,11 @@ fn emit_status(props: &mut Props, active: &ActivePlayback, app: &AppEmitter) {
     );
     if props.status != Some((generation, status)) {
         props.status = Some((generation, status));
-        emit(app, &PlayerEvent::State { status, generation });
+        emit(
+            app,
+            &PlayerEvent::State { status, generation },
+            active.playback_op_id.as_deref(),
+        );
         if status == Status::Playing {
             perf_log(
                 "playback.mpv_playing",
@@ -2451,6 +2604,7 @@ fn handle_event_inner(
                             duration_ms,
                             generation,
                         },
+                        active.playback_op_id.as_deref(),
                     );
                 }
             }
@@ -2471,8 +2625,8 @@ fn handle_event_inner(
             error,
         } => {
             // Only the exact active playback/session/entry may produce terminal mutation.
+            let active = shared.snapshot_active();
             let (dispose_generation, should_emit) = {
-                let active = shared.active.lock().unwrap();
                 if active.id.session_id == 0
                     || active.id.session_id != session_id
                     || active.id.generation == 0
@@ -2505,6 +2659,7 @@ fn handle_event_inner(
                         &PlayerEvent::Ended {
                             generation: dispose_generation,
                         },
+                        active.playback_op_id.as_deref(),
                     );
                 }
                 "error" => {
@@ -2513,7 +2668,6 @@ fn handle_event_inner(
                     }
                     let failure = media_failure
                         .or_else(|| error.as_deref().and_then(Failure::from_diagnostic));
-                    let active = shared.snapshot_active();
                     log_stream_failure(
                         "mpv_playback",
                         failure.unwrap_or(Failure::Load),
@@ -2530,6 +2684,7 @@ fn handle_event_inner(
                                 |failure| failure.to_string(),
                             ),
                         },
+                        active.playback_op_id.as_deref(),
                     );
                 }
                 _ => {}
@@ -3087,7 +3242,10 @@ mod tests {
         session.writer.write_all(&filler).await.unwrap();
         *engine.session.lock().await = Some(session);
 
-        let (old, _) = engine.shared.begin_playback(7, "old".into(), true);
+        let (old, _) = engine
+            .shared
+            .begin_playback(engine.reserve_playback(), 7, "old".into(), true)
+            .unwrap();
         let mut old_request = std::pin::pin!(engine.request_pinned_inner(
             7,
             Some(old.generation),
@@ -3098,7 +3256,10 @@ mod tests {
         assert!(futures_util::poll!(old_request.as_mut()).is_pending());
         assert_eq!(pending.lock().unwrap().len(), 1);
 
-        let (new, _) = engine.shared.begin_playback(7, "new".into(), true);
+        let (new, _) = engine
+            .shared
+            .begin_playback(engine.reserve_playback(), 7, "new".into(), true)
+            .unwrap();
         let mut new_request = std::pin::pin!(engine.request_pinned_inner(
             7,
             Some(new.generation),
@@ -3685,7 +3846,15 @@ mod tests {
 
         let mut engine = test_engine();
         engine.cached_use = Some(tracker.clone());
-        engine.shared.generation.store(1, Ordering::SeqCst);
+        engine.shared.set_active_playback(
+            PlaybackId {
+                generation: 1,
+                session_id: 7,
+            },
+            None,
+        );
+        // A newer command has been admitted, but its source is still being resolved.
+        assert_eq!(engine.reserve_playback(), 2);
         engine.shared.alive.store(true, Ordering::SeqCst);
 
         let (session, mut peer, _alive, _pending) = test_session(7, true);
@@ -3710,8 +3879,8 @@ mod tests {
         assert_eq!(cmd["command"][0], "stop");
         assert_eq!(
             engine.shared.generation.load(Ordering::SeqCst),
-            2,
-            "stop must bump generation"
+            3,
+            "stop must invalidate the reserved play and release the actual active generation"
         );
         wait_tracker_untracked(&tracker, 1).await;
         assert!(!reg.is_active_path(&paths, &blob));
@@ -4063,6 +4232,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn yt_dlp_abandoned_checked_successor_releases_the_foreground_lane() {
+        use ExtractionMode::{Checked, Unchecked};
+        let cache = Arc::new(YtDlpStreamCache::new(1));
+        let path = PathBuf::from("yt-dlp");
+        let mut calls = controlled_extractions(&cache);
+
+        let mut ordinary = Box::pin(cache.resolve_for_play("old", path.clone(), Unchecked));
+        assert!(futures_util::poll!(ordinary.as_mut()).is_pending());
+        let (mode, release_old) = tokio::time::timeout(Duration::from_secs(2), calls.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(mode, Unchecked);
+        let mut checked = Box::pin(cache.resolve_for_play("old", path.clone(), Checked));
+        assert!(futures_util::poll!(checked.as_mut()).is_pending());
+        drop(ordinary);
+        drop(checked);
+
+        let mut latest = Box::pin(cache.resolve_for_play("latest", path, Unchecked));
+        assert!(futures_util::poll!(latest.as_mut()).is_pending());
+        let (mode, release_latest) = tokio::time::timeout(Duration::from_secs(2), calls.recv())
+            .await
+            .expect("abandoned predecessor still holds the foreground permit")
+            .unwrap();
+        assert_eq!(mode, Unchecked);
+        assert!(!cache.in_flight.lock().unwrap().contains_key("old"));
+        release_latest.send(()).unwrap();
+        assert!(latest.await.is_ok());
+        release_old.send(()).unwrap();
+        assert!(cache.get("old").is_none());
+    }
+
+    #[tokio::test]
     async fn yt_dlp_prefetch_and_play_share_checked_recovery_when_it_starts_first() {
         use ExtractionMode::{Checked, Unchecked};
         let cache = Arc::new(YtDlpStreamCache::new(1));
@@ -4379,7 +4581,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn yt_dlp_cancelled_waiter_does_not_poison_in_flight() {
+    async fn yt_dlp_cancelled_waiter_does_not_cancel_another_waiter() {
         let cache = test_yt_dlp_cache(2);
         let calls = Arc::new(AtomicU64::new(0));
         let started = Arc::new(Notify::new());
@@ -4400,17 +4602,19 @@ mod tests {
                 .await
         });
         started.notified().await;
+        let mut remaining = std::pin::pin!(cache.resolve_for_play(
+            "v7",
+            PathBuf::from("yt-dlp"),
+            ExtractionMode::Unchecked,
+        ));
+        assert!(futures_util::poll!(remaining.as_mut()).is_pending());
         waiter.abort();
         let _ = waiter.await;
 
         release.store(true, Ordering::SeqCst);
-        wait_cache_value(&cache, "v7").await;
+        let ok = remaining.await.unwrap();
         wait_in_flight_cleared(&cache, "v7").await;
 
-        let ok = cache
-            .resolve_for_play("v7", PathBuf::from("yt-dlp"), ExtractionMode::Unchecked)
-            .await
-            .unwrap();
         assert_eq!(ok.url, "https://example.test/cancel");
         assert_eq!(
             calls.load(Ordering::SeqCst),
