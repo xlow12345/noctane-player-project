@@ -1,0 +1,51 @@
+[package]
+name = "noctane"
+version = "0.1.0"
+description = "Noctane Desktop Music Player"
+authors = ["Noctane Team"]
+edition = "2021"
+
+[lib]
+name = "noctane_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.0.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.1.1", features = ["protocol-asset"] }
+tauri-plugin-opener = "2.0.0"
+tauri-plugin-dialog = "2.0.0"
+tauri-plugin-fs = "2.0.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.31", features = ["bundled"] }
+lofty = "0.21"
+walkdir = "2.5"
+base64 = "0.22"
+uuid = { version = "1.10", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", features = ["json"] }
+tokio = { version = "1", features = ["macros", "time", "rt", "sync", "net", "io-util", "process"] }
+hmac = "0.12"
+sha1 = "0.10"
+async-trait = "0.1"
+futures-util = "0.3"
+keyring = { version = "3", features = ["windows-native"] }
+rand = "0.8"
+sha2 = "0.10"
+urlencoding = "2.1"
+noctane-music-core = { path = "../crates/noctane-music-core" }
+
+[dev-dependencies]
+tauri = { version = "2.1.1", features = ["protocol-asset"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

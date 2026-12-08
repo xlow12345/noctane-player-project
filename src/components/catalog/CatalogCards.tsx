@@ -1,0 +1,187 @@
+﻿import { Play } from "lucide-react";
+import { Card } from "@/components/library/Cards";
+import { Artwork } from "@/components/ui/Artwork";
+import { EntityLink } from "@/components/library/EntityLink";
+import { fromCatalog, playSingleTrack } from "@/playback/sources";
+import { navigate } from "@/store/navigationStore";
+import { scheduleHoverYtDlpPrefetch } from "@/store/playerStore";
+import type { CatalogAlbum, CatalogArtist, CatalogTrack, Genre } from "@/types/catalog";
+import { formatDuration, pluralize, releaseYear } from "@/utils/format";
+import { AvailabilityBadge } from "./badges";
+import { artistRoute } from "./CatalogTrackRow";
+import { UNKNOWN_ARTIST } from "@/library/search";
+import { cn } from "@/utils/cn";
+
+const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+const diag = (event: string, details: string) => {
+  if (isDev) {
+    try { console.log(`[F1.7-diag][${event}] ${details}`); } catch { /* ignore */ }
+  }
+};
+
+export function CatalogArtistCard({ artist }: { artist: CatalogArtist }) {
+  const followers = artist.followers ? `${pluralize(artist.followers, "follower")}` : null;
+  const status = artist.playback === "none" ? "Metadata only" : null;
+  return (
+    <div onClickCapture={() => diag("card.artist.click", `provider=${artist.provider} id=${artist.providerId} name=${artist.name} image_url_present=${artist.imageUrl != null} dest=catalogArtist`)}>
+      <Card
+        route={{ page: "catalogArtist", provider: artist.provider, id: artist.providerId }}
+        artworkSrc={artist.imageUrl}
+        kind="artist"
+        title={artist.name}
+        subtitle={[followers, status].filter(Boolean).join(" · ") || undefined}
+        className="hover:scale-[1.02]"
+      />
+    </div>
+  );
+}
+
+export function CatalogAlbumCard({ album }: { album: CatalogAlbum }) {
+  const year = releaseYear(album.releaseDate);
+  return (
+    <div onClickCapture={() => diag("card.album.click", `provider=${album.provider} id=${album.providerId} title=${album.title} artwork_url_present=${album.artworkUrl != null} dest=catalogAlbum`)}>
+      <Card
+        route={{ page: "catalogAlbum", provider: album.provider, id: album.providerId }}
+        artworkSrc={album.artworkUrl}
+        kind="album"
+        title={album.title}
+        subtitle={
+          <>
+            <AlbumArtistCredits album={album} />
+            {year && <span className="text-fg-faint"> · {year}</span>}
+            {album.playback === "none" && <span className="text-fg-faint"> · Metadata only</span>}
+          </>
+        }
+        className="hover:scale-[1.02]"
+      />
+    </div>
+  );
+}
+
+export function AlbumArtistCredits({
+  album,
+  className,
+  linkClassName,
+}: {
+  album: CatalogAlbum;
+  className?: string;
+  linkClassName?: string;
+}) {
+  const credits = album.artistCredits?.filter((c) => c.text.length > 0) ?? [];
+  if (credits.length > 0) {
+    return (
+      <span className={cn("min-w-0", className)}>
+        {credits.map((credit, i) => {
+          const route = credit.artistRef
+            ? { page: "catalogArtist" as const, provider: credit.artistRef.provider, id: credit.artistRef.id }
+            : null;
+          if (route) {
+            return (
+              <EntityLink key={i} route={route} className={cn("inline", linkClassName)}>
+                {credit.text}
+              </EntityLink>
+            );
+          }
+          return (
+            <span key={i} className={credit.text.trim().length === 0 ? undefined : undefined}>
+              {credit.text}
+            </span>
+          );
+        })}
+      </span>
+    );
+  }
+  return (
+    <EntityLink
+      route={
+        album.artistRef
+          ? { page: "catalogArtist", provider: album.artistRef.provider, id: album.artistRef.id }
+          : null
+      }
+      className={linkClassName}
+    >
+      {album.artistName ?? "Unknown Artist"}
+    </EntityLink>
+  );
+}
+
+function TrackArtistCredit({ track }: { track: CatalogTrack }) {
+  const credits = track.artistCredits?.filter((c) => c.text.length > 0) ?? [];
+  const hasRefSegments = credits.some((c) => c.artistRef);
+  if (credits.length > 0 && hasRefSegments) {
+    return (
+      <span className="min-w-0 truncate">
+        {credits.map((credit, i) => {
+          const route = credit.artistRef
+            ? { page: "catalogArtist" as const, provider: credit.artistRef.provider, id: credit.artistRef.id }
+            : null;
+          if (route) {
+            return (
+              <EntityLink key={i} route={route} className="inline">
+                {credit.text}
+              </EntityLink>
+            );
+          }
+          return (
+            <span key={i} className={credit.text.trim().length === 0 ? undefined : "text-fg-dim"}>
+              {credit.text}
+            </span>
+          );
+        })}
+      </span>
+    );
+  }
+  return <EntityLink route={artistRoute(track)}>{track.artistName ?? UNKNOWN_ARTIST}</EntityLink>;
+}
+
+/** A track as a card (used in shelves). Clicking the artwork plays it in a fresh queue. */
+export function CatalogTrackCard({ track }: { track: CatalogTrack }) {
+  const playable = fromCatalog(track) !== null;
+  const ytVideoId = track.provider === "youtubemusic" ? track.providerId : null;
+  const prefetchOnHover = () => {
+    if (ytVideoId) scheduleHoverYtDlpPrefetch(ytVideoId);
+  };
+
+  return (
+    <div className="group min-w-0" onPointerEnter={prefetchOnHover}>
+      <button
+        type="button"
+        disabled={!playable}
+        onClick={() => playSingleTrack(track)}
+        title={playable ? `Play ${track.title}` : (track.playback.reason ?? "Unavailable")}
+        className="relative block w-full rounded-xl p-3 text-left transition-all duration-200 hover:bg-white/5 disabled:cursor-not-allowed"
+      >
+        <div className="relative aspect-square">
+          <Artwork src={track.artworkUrl} kind="track" className="h-full w-full rounded-lg shadow-lg" />
+          {playable && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-surface shadow-lg hover:bg-accent-strong">
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
+              </span>
+            </span>
+          )}
+        </div>
+        <div className="mt-3 truncate font-bold text-fg">{track.title}</div>
+        <div className="mt-1 flex items-center gap-2 px-1 text-xs text-fg-dim">
+          <TrackArtistCredit track={track} />
+        </div>
+        <div className="mt-1 flex items-center gap-2 px-1">
+          <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />
+          {track.durationMs > 0 && <span className="text-xs tabular-nums text-fg-faint">{formatDuration(track.durationMs)}</span>}
+        </div>
+      </button>
+    </div>
+  );
+}
+
+export function GenreTile({ genre }: { genre: Genre }) {
+  return (
+    <button
+      type="button"
+      onClick={() => navigate({ page: "genre", id: genre.id })}
+      className="flex h-14 items-center overflow-hidden rounded-xl bg-elevated px-4 text-left transition-all duration-200 hover:bg-white/5 hover:text-fg"
+    >
+      <span className="truncate font-medium">{genre.name}</span>
+    </button>
+  );
+}

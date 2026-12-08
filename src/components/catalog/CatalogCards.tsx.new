@@ -1,0 +1,108 @@
+﻿import { Play } from "lucide-react";
+import { Card } from "@/components/library/Cards";
+import { Artwork } from "@/components/ui/Artwork";
+import { EntityLink } from "@/components/library/EntityLink";
+import { fromCatalog, playSingleTrack } from "@/playback/sources";
+import { navigate } from "@/store/navigationStore";
+import type { CatalogAlbum, CatalogArtist, CatalogTrack, Genre } from "@/types/catalog";
+import { PROVIDER_NAMES } from "@/types/catalog";
+import { formatDuration, pluralize, releaseYear } from "@/utils/format";
+import { AvailabilityBadge } from "./badges";
+import { artistRoute } from "./CatalogTrackRow";
+import { useYtDlpPrefetch } from "@/hooks/useYtDlpPrefetch";
+
+export function CatalogArtistCard({ artist }: { artist: CatalogArtist }) {
+  const followers = artist.followers ? `${pluralize(artist.followers, "follower")}` : null;
+  const status = artist.playback === "none" ? "Metadata only" : null;
+  return (
+    <Card
+      route={{ page: "catalogArtist", provider: artist.provider, id: artist.providerId }}
+      artworkSrc={artist.imageUrl}
+      kind="artist"
+      title={artist.name}
+      subtitle={[followers, status].filter(Boolean).join(" Â· ") || undefined}
+    />
+  );
+}
+
+export function CatalogAlbumCard({ album }: { album: CatalogAlbum }) {
+  const year = releaseYear(album.releaseDate);
+  return (
+    <Card
+      route={{ page: "catalogAlbum", provider: album.provider, id: album.providerId }}
+      artworkSrc={album.artworkUrl}
+      kind="album"
+      title={album.title}
+      subtitle={
+        <>
+          <EntityLink
+            route={
+              album.artistRef
+                ? { page: "catalogArtist", provider: album.artistRef.provider, id: album.artistRef.id }
+                : null
+            }
+          >
+            {album.artistName ?? "Unknown Artist"}
+          </EntityLink>
+          {year && <span className="text-fg-faint"> Â· {year}</span>}
+          {album.playback === "none" && <span className="text-fg-faint"> Â· Metadata only</span>}
+        </>
+      }
+    />
+  );
+}
+
+/** A track as a card (used in shelves). Clicking the artwork plays it in a fresh queue. */
+export function CatalogTrackCard({ track }: { track: CatalogTrack }) {
+  const playable = fromCatalog(track) !== null;
+
+  // Prefetch YouTube Music stream in the background when the card mounts.
+  const ytVideoId = track.provider === "youtubemusic" ? track.providerId : null;
+  useYtDlpPrefetch(ytVideoId);
+
+  return (
+    <div className="group min-w-0">
+      <button
+        type="button"
+        disabled={!playable}
+        onClick={() => playSingleTrack(track)}
+        title={playable ? `Play ${track.title}` : (track.playback.reason ?? "Unavailable")}
+        className="relative block w-full rounded-lg p-2 text-left transition-colors hover:bg-white/5 disabled:cursor-not-allowed"
+      >
+        <div className="relative">
+          <Artwork src={track.artworkUrl} kind="track" className="aspect-square w-full" />
+          {playable && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-surface">
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
+              </span>
+            </span>
+          )}
+        </div>
+        <div className="mt-3 truncate font-medium">{track.title}</div>
+      </button>
+      <div className="flex items-center gap-2 px-2 text-xs text-fg-dim">
+        <EntityLink route={artistRoute(track)} className="min-w-0">
+          {track.artistName ?? "Unknown Artist"}
+        </EntityLink>
+      </div>
+      <div className="mt-1 flex items-center gap-2 px-2">
+        <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />
+        {track.durationMs > 0 && <span className="text-xs tabular-nums text-fg-faint">{formatDuration(track.durationMs)}</span>}
+      </div>
+    </div>
+  );
+}
+
+export function GenreTile({ genre }: { genre: Genre }) {
+  return (
+    <button
+      type="button"
+      onClick={() => navigate({ page: "genre", id: genre.id })}
+      className="flex h-14 items-center overflow-hidden rounded-lg bg-elevated px-4 text-left transition-colors hover:bg-hover"
+    >
+      <span className="truncate font-medium">{genre.name}</span>
+    </button>
+  );
+}
+
