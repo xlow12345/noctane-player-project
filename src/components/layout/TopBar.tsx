@@ -1,8 +1,7 @@
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useNavigationStore, useRoute, type Route } from "@/store/navigationStore";
 import { useScopeStore } from "@/store/scopeStore";
-import { cn } from "@/utils/cn";
-import { GlassPanel } from "@/components/ui/GlassPanel";
+import { Button } from "@/components/ui/Button";
 import { openCommandPalette } from "@/components/layout/CommandPalette";
 
 /** Pages whose content can be switched between the online catalog and the local library. */
@@ -12,23 +11,19 @@ function ScopeTabs() {
   const scope = useScopeStore((s) => s.scope);
   const setScope = useScopeStore((s) => s.setScope);
   return (
-    <GlassPanel className="flex rounded-xl bg-elevated p-0.5 text-sm border-none shadow-none">
+    <div className="workspace-scope" role="group" aria-label="Music source">
       {(["online", "local"] as const).map((value) => (
         <button
           key={value}
           type="button"
-          role="tab"
-          aria-selected={scope === value}
+          aria-pressed={scope === value}
           onClick={() => setScope(value)}
-          className={cn(
-            "rounded-lg px-3 py-1 capitalize transition-colors",
-            scope === value ? "bg-accent/20 text-accent border border-accent/40" : "text-fg-dim hover:text-fg",
-          )}
+          className="workspace-scope-button"
         >
           {value}
         </button>
       ))}
-    </GlassPanel>
+    </div>
   );
 }
 
@@ -49,10 +44,8 @@ function NavArrow({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={cn(
-        "flex h-9 w-9 items-center justify-center rounded-xl bg-elevated text-fg-dim transition-all duration-200",
-        disabled ? "cursor-default opacity-40" : "hover:bg-white/5 hover:text-fg",
-      )}
+      title={label}
+      className="topbar-arrow"
     >
       {children}
     </button>
@@ -67,8 +60,8 @@ export function TopBar() {
   const scoped = SCOPED_PAGES.includes(route.page);
 
   return (
-    <div className="relative z-10 flex h-12 shrink-0 items-center gap-3 px-8 pt-2">
-      <div className="flex gap-2">
+    <div className="app-topbar">
+      <div className="flex gap-1" role="group" aria-label="Navigation history">
         <NavArrow label="Back" disabled={!canGoBack} onClick={back}>
           <ChevronLeft className="h-4 w-4" />
         </NavArrow>
@@ -79,15 +72,15 @@ export function TopBar() {
 
       {scoped && <ScopeTabs />}
       <div className="flex-1" />
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={openCommandPalette}
-        className="flex h-9 items-center gap-2 rounded-xl border border-line bg-elevated px-3 text-sm text-fg-dim transition-colors hover:bg-white/5 hover:text-fg"
+        className="topbar-jump"
       >
-        <Search className="h-4 w-4" />
+        <Search className="size-4" aria-hidden="true" />
         <span>Jump to…</span>
-        <kbd className="ml-1 rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-faint">Ctrl K</kbd>
-      </button>
+        <kbd className="jump-shortcut" aria-hidden="true">Ctrl K</kbd>
+      </Button>
     </div>
   );
 }

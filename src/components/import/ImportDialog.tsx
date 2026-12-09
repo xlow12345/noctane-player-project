@@ -106,14 +106,14 @@ export function ImportDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
       onMouseDown={(e) => e.target === e.currentTarget && close()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Import music"
-        className="flex max-h-full w-full max-w-xl flex-col gap-5 overflow-y-auto rounded-xl border border-line bg-surface p-6 shadow-2xl"
+        className="flex max-h-full w-full max-w-xl flex-col gap-5 overflow-y-auto rounded-xl border border-line bg-elevated p-6 shadow-2xl"
       >
         <div className="flex items-start justify-between">
           <div>
@@ -126,7 +126,7 @@ export function ImportDialog() {
             type="button"
             aria-label={running ? "Hide (import continues)" : "Close"}
             onClick={close}
-            className="rounded p-1 text-fg-faint hover:bg-white/5 hover:text-fg"
+            className="rounded p-1 text-fg-faint hover:bg-hover hover:text-fg"
           >
             <X className="h-4 w-4" />
           </button>

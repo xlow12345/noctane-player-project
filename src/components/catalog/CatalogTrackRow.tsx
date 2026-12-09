@@ -4,7 +4,8 @@ import { Artwork } from "@/components/ui/Artwork";
 import { EntityLink } from "@/components/library/EntityLink";
 import { UNKNOWN_ARTIST } from "@/library/search";
 import { fromCatalog, playSingleTrack } from "@/playback/sources";
-import { currentTrack, scheduleHoverYtDlpPrefetch, usePlayerStore } from "@/store/playerStore";
+import { currentTrack, usePlayerStore } from "@/store/playerStore";
+import { useYtDlpPrefetch } from "@/hooks/useYtDlpPrefetch";
 import type { Route } from "@/store/navigationStore";
 import type { CatalogTrack } from "@/types/catalog";
 import { cn } from "@/utils/cn";
@@ -97,15 +98,12 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
     albumTitle: track.albumTitle,
   }));
 
-  const ytVideoId = track.provider === "youtubemusic" ? track.providerId : null;
-  const prefetchOnHover = () => {
-    if (ytVideoId) scheduleHoverYtDlpPrefetch(ytVideoId);
-  };
-
   const playing = usePlayerStore((s) => currentTrack(s)?.id === track.key);
   const playable = fromCatalog(track) !== null;
+  const prefetch = useYtDlpPrefetch(playable && track.provider === "youtubemusic" ? track.providerId : null);
   const play = () => {
     if (!playable) return;
+    prefetch.cancel();
     perfLogEvent(track.key, track.provider, "playback.track_clicked", track.title);
     playSingleTrack(track);
   };
@@ -117,7 +115,8 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
     <div
       role="row"
       onDoubleClick={play}
-      onPointerEnter={prefetchOnHover}
+      onPointerEnter={(event) => prefetch.hover(event.pointerType)}
+      onPointerLeave={prefetch.leave}
       style={{ gridTemplateColumns: catalogGrid(columns) }}
       className={cn(
         "group grid h-14 items-center gap-4 rounded-md px-3 text-fg-dim transition-colors hover:bg-white/5",
@@ -130,6 +129,8 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
         <button
           type="button"
           onClick={play}
+          onFocus={(event) => prefetch.focus(event.currentTarget)}
+          onBlur={prefetch.blur}
           disabled={!playable}
           aria-label={playable ? `Play ${track.title}` : `${track.title} can't be played`}
           className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md"

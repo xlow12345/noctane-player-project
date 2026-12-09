@@ -54,8 +54,8 @@ function ShareButton({ label, icon, onClick, primary = false, disabled = false }
       className={cn(
         "flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-200",
         disabled ? "opacity-50 cursor-not-allowed" : primary
-          ? "bg-accent text-accent-strong shadow-[0_0_20px_rgba(123,92,255,0.25)] hover:bg-accent-strong"
-          : "bg-elevated text-fg hover:bg-white/5 hover:text-fg border border-transparent",
+          ? "bg-accent text-accent-strong hover:bg-accent-strong"
+          : "bg-elevated text-fg hover:bg-hover hover:text-fg border border-transparent",
       )}
     >
       {icon}
@@ -93,13 +93,13 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
   };
 
   return (
-    <div className="lovable-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+    <div className="lovable-dialog fixed inset-0 z-50 flex items-center justify-center">
       <GlassPanel strong className="w-full max-w-2xl p-6">
         <div className="flex flex-col items-center gap-4">
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/15 transition-colors"
+            className="absolute top-4 right-4 h-10 w-10 items-center justify-center rounded-full bg-hover hover:bg-selected transition-colors"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -114,7 +114,7 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
               {artworkUrl ? (
                 <img src={artworkUrl} alt="" className="h-full w-full object-cover" />
               ) : (
-                <div className="h-full w-full bg-white/5 flex items-center justify-center">
+                <div className="h-full w-full bg-surface flex items-center justify-center">
                   <Music className="h-8 w-8 text-fg-faint" />
                 </div>
               )}
@@ -140,7 +140,7 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
           </div>
 
           {/* Link field */}
-          <div className="mt-4 flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2">
+          <div className="mt-4 flex items-center gap-2 rounded-lg bg-surface px-3 py-2">
             <input
               type="text"
               value={`https://noctane.app/${kind}s/${id}`}
@@ -149,7 +149,7 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
             />
             <button
               type="button"
-              className="rounded-lg p-1.5 text-fg-dim hover:bg-white/10 hover:text-fg transition-colors"
+              className="rounded-lg p-1.5 text-fg-dim hover:bg-selected hover:text-fg transition-colors"
               aria-label="Copy link"
               onClick={handleCopyLink}
             >
@@ -173,7 +173,7 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
                   key={friend.name}
                   type="button"
                   disabled
-                  className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-fg-faint cursor-not-allowed"
+                  className="flex items-center gap-2 rounded-xl bg-hover px-3 py-2 text-fg-faint cursor-not-allowed"
                 >
                   <img
                     src={friend.avatar || "/artwork-cache/blobs/placeholder.png"}
@@ -190,7 +190,7 @@ export function ShareModal({ open, onClose, kind, id, title, sub, artworkUrl }: 
           </div>
 
           <div className="mt-4 flex justify-end">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-fg rounded-md hover:bg-white/10">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-fg rounded-md hover:bg-selected">
               Done
             </button>
           </div>

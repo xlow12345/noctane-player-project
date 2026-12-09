@@ -52,13 +52,20 @@ for arg do
     case "$arg" in
         --check-formats) checked=1 ;;
         '%(.{url,http_headers,available_at})j') projection=1 ;;
-        'youtube:player_client=visionos,tv_samsung') clients=1 ;;
+        'youtube:player_client=visionos;skip=hls,dash') clients=visionos_direct ;;
+        'youtube:player_client=visionos,tv_samsung') clients=combined ;;
         https://www.youtube.com/watch\?v=*) vid=${arg##*=} ;;
     esac
 done
-test "${projection:-0}:${clients:-0}" = "1:1"
+test "${projection:-0}" = "1"
+test "${clients:-}" = "combined" || { test "$clients" = "visionos_direct" && test "$checked" = "0"; }
 echo "$vid $checked" >> calls
+echo "$vid $clients" >> clients
 case "$vid" in
+    fallback) if [ "$clients" = "visionos_direct" ]; then
+        echo 'ERROR: Requested format is not available' >&2
+        exit 1
+    fi ;;
     timeout) exec sleep 5 ;;
     joined) sleep 0.15 ;;
     dns) if [ "$(grep -c '^dns ' calls)" = 1 ]; then
@@ -553,12 +560,27 @@ async fn local_http_recovery_and_timeouts_remain_bounded() {
     assert_eq!(f.hits("/dns"), [200]);
 
     assert!(f.play("timeout").await.unwrap_err().contains("too long"));
-    assert_eq!(f.calls("timeout"), [0, 0]);
+    assert_eq!(f.calls("timeout"), [0, 0, 0]);
     assert!(f.engine.yt_dlp_cache.get("timeout").is_none());
 
     f.metadata("stall", "/stall", Duration::ZERO);
     assert!(f.play("stall").await.unwrap_err().contains("too long"));
     assert_eq!(f.calls("stall"), [0]);
     assert!((1..=2).contains(&f.hits("/stall").len()));
+    f.engine.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "requires installed Linux mpv"]
+async fn local_http_falls_back_to_manifest_capable_profile_when_direct_audio_is_missing() {
+    let f = Fixture::new().await;
+    f.metadata("fallback", "/fallback", Duration::ZERO);
+    assert!(f.play("fallback").await.is_ok());
+    assert_eq!(f.hits("/fallback"), [200]);
+    assert_eq!(
+        fs::read_to_string(f.root.join("clients")).unwrap(),
+        "fallback visionos_direct\nfallback combined\n"
+    );
+    assert_eq!(f.calls("fallback"), [0, 0]);
     f.engine.shutdown().await;
 }

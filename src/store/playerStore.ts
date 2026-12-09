@@ -15,7 +15,7 @@ const YT_DLP_PREFETCH_DEDUPE_MS = 1500;
 
 // Hover prefetch is debounced and globally bounded so pointer sweeps do not flood backend.
 // Only pre-backend pending hover intents are dropped/cancelled; never in-flight/resolver work.
-const HOVER_PREFETCH_DWELL_MS = 500;
+const HOVER_PREFETCH_DWELL_MS = 150;
 const MAX_PENDING_HOVER_PREFETCH = 3; // keep most recently hovered pending intents
 const pendingHoverPrefetch = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -119,10 +119,14 @@ function isBackgroundSchedulerPriority(p: SchedulerPriority): boolean {
   return p >= 2;
 }
 
+function isTrackIntent(source: string): boolean {
+  return source === "hover" || source === "focus";
+}
+
 function priorityFromRequest(source: string, priority: "high" | "background"): SchedulerPriority {
   if (priority === "high" || source === "high_priority_play") return 0;
   if (source === "queue_next") return 1;
-  if (source === "visible_window" || source === "hover") return 2;
+  if (source === "visible_window" || isTrackIntent(source)) return 2;
   if (source === "home_remaining") return 3;
   if (source === "catalog_discovered") return 4;
   return 4;
@@ -166,7 +170,9 @@ function shouldDedupeIntent(
 function rememberIntent(videoId: string, priority: "high" | "background", schedulerPriority: SchedulerPriority) {
   const now = Date.now();
   cleanupRecentPrefetch(now);
-  recentYtDlpPrefetch.set(videoId, { at: now, priority, schedulerPriority });
+  const intent = { at: now, priority, schedulerPriority };
+  recentYtDlpPrefetch.set(videoId, intent);
+  return intent;
 }
 
 function makeRequestId(): string {
@@ -205,7 +211,7 @@ function dispatchItem(item: SchedulerItem, trackBackground: boolean) {
   if (trackBackground) dispatchedBackground.add(item.videoId);
 
   const priorityLabel = item.priority === 0 ? "high" : "background";
-  rememberIntent(item.videoId, priorityLabel, item.priority);
+  const intent = rememberIntent(item.videoId, priorityLabel, item.priority);
   const counts = schedulerCounts();
   perfLogEvent(
     requestId,
@@ -269,6 +275,10 @@ function dispatchItem(item: SchedulerItem, trackBackground: boolean) {
           `video_id=${item.videoId} request_id=${requestId} source=${item.source} busy_retries=${item.busyRetries} delay_ms=${delay}`,
         );
       }
+      if (disposition === "busy" && !retryScheduled && recentYtDlpPrefetch.get(item.videoId) === intent) {
+        // A rejected visibility probe must not suppress a later hover or focus.
+        recentYtDlpPrefetch.delete(item.videoId);
+      }
     })
     .catch((e) => {
       const message = e instanceof Error ? e.message : String(e);
@@ -291,7 +301,10 @@ function pickNextPendingBackground(): string | null {
   for (let i = 0; i < pendingBackground.length; i++) {
     const item = schedulerItems.get(pendingBackground[i]);
     if (!item || item.state !== "pending") continue;
-    if (!best || item.priority < best.priority || (item.priority === best.priority && item.enqueueTs < best.enqueueTs)) {
+    if (!best || item.priority < best.priority || (item.priority === best.priority &&
+      (isTrackIntent(item.source) !== isTrackIntent(best.source)
+        ? isTrackIntent(item.source)
+        : item.enqueueTs < best.enqueueTs))) {
       best = item;
       bestIdx = i;
     }
@@ -335,7 +348,9 @@ function enqueueBackgroundItem(
         `video_id=${videoId} from=P${prev} to=P${schedulerPriority} source=${source}`,
       );
     }
-    if (existing.source !== source && schedulerPriority <= existing.priority) existing.source = source;
+    if (schedulerPriority <= existing.priority && (isTrackIntent(source) || !isTrackIntent(existing.source))) {
+      existing.source = source;
+    }
     if (source === "visible_window") existing.visibleDesired = true;
     // If already pending in background queue, keep single item (promotion may improve dispatch order).
     if (existing.state === "pending" && !pendingBackground.includes(videoId) && isBackgroundSchedulerPriority(existing.priority)) {
@@ -518,6 +533,13 @@ export function prefetchVisibleYtDlpTracks(videoIds: string[]) {
     visiblePrefetchTimer = null;
     syncVisiblePrefetchQueue();
   }, VISIBLE_PREFETCH_SETTLE_MS);
+  return () => {
+    if (desiredVisiblePrefetch !== bounded) return;
+    if (visiblePrefetchTimer) clearTimeout(visiblePrefetchTimer);
+    visiblePrefetchTimer = null;
+    desiredVisiblePrefetch = [];
+    dropObsoleteVisiblePending();
+  };
 }
 
 export function requestYtDlpPrefetch(
@@ -543,14 +565,15 @@ export function requestYtDlpPrefetch(
   enqueueBackgroundItem(videoId, schedulerPriority, source);
 }
 
-/** Schedule hover prefetch after dwell. Bounded to most-recent pending hovers (pre-backend only). */
-export function scheduleHoverYtDlpPrefetch(videoId: string) {
+/** Schedule a short dwell, returning a cancellation function for work still waiting to dispatch. */
+export function scheduleHoverYtDlpPrefetch(videoId: string, source: "hover" | "focus" = "hover") {
   if (!videoId) return;
+  const key = `${source}:${videoId}`;
   // Reset dwell for same target and mark as most recent (Map insertion order).
-  const existingTimer = pendingHoverPrefetch.get(videoId);
+  const existingTimer = pendingHoverPrefetch.get(key);
   if (existingTimer) {
     clearTimeout(existingTimer);
-    pendingHoverPrefetch.delete(videoId);
+    pendingHoverPrefetch.delete(key);
   }
 
   // When full, evict only the least-recent pending entry (not yet sent to backend).
@@ -560,17 +583,28 @@ export function scheduleHoverYtDlpPrefetch(videoId: string) {
       const timer = pendingHoverPrefetch.get(oldest);
       if (timer) clearTimeout(timer);
       pendingHoverPrefetch.delete(oldest);
-      logPrefetch("ytm.prefetch_hover_dropped", `video_id=${oldest} source=hover reason=global_limit`);
+      const [oldSource, oldVideoId] = oldest.split(":");
+      logPrefetch("ytm.prefetch_hover_dropped", `video_id=${oldVideoId} source=${oldSource} reason=global_limit`);
     }
   }
 
-  logPrefetch("ytm.prefetch_hover_scheduled", `video_id=${videoId} source=hover dwell_ms=${HOVER_PREFETCH_DWELL_MS}`);
+  logPrefetch("ytm.prefetch_hover_scheduled", `video_id=${videoId} source=${source} dwell_ms=${HOVER_PREFETCH_DWELL_MS}`);
+  let queued: SchedulerItem | undefined;
   const timer = setTimeout(() => {
-    pendingHoverPrefetch.delete(videoId);
-    // Admitted through centralized scheduler; queue-next/high-priority bypass hover queue entirely.
-    requestYtDlpPrefetch(videoId, "background", "hover");
+    pendingHoverPrefetch.delete(key);
+    requestYtDlpPrefetch(videoId, "background", source);
+    queued = schedulerItems.get(videoId);
   }, HOVER_PREFETCH_DWELL_MS);
-  pendingHoverPrefetch.set(videoId, timer);
+  pendingHoverPrefetch.set(key, timer);
+  return () => {
+    if (pendingHoverPrefetch.get(key) === timer) {
+      clearTimeout(timer);
+      pendingHoverPrefetch.delete(key);
+    }
+    if (queued?.state !== "pending" || queued.source !== source || schedulerItems.get(videoId) !== queued) return;
+    if (queued.visibleDesired && desiredVisiblePrefetch.includes(videoId)) queued.source = "visible_window";
+    else removeWorkItem(videoId);
+  };
 }
 
 /** Prefetch next 1-2 YouTube Music tracks in queue. Bounded, deduped, and idempotent per position. */

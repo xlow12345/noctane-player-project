@@ -35,6 +35,9 @@ use super::stream::{ExtractedStream, ExtractionMode, Failure, ResolvedStream};
 use super::{PlaybackSelection, PrefetchDisposition};
 use crate::perf_logging::{new_op_id, PerfEntry};
 
+#[cfg(target_os = "linux")]
+mod ytdlp_worker;
+
 /// Write a diagnostic entry to the persistent performance log.
 /// When `op_id` is `Some`, that operation id is used for correlation (e.g. a playback op);
 /// otherwise a fresh op_id is generated.
@@ -73,6 +76,14 @@ fn log_stream_failure(
     );
 }
 
+fn extractor_failure(diagnostic: &str) -> Failure {
+    diagnostic
+        .lines()
+        .rev()
+        .find_map(Failure::from_diagnostic)
+        .unwrap_or(Failure::Extraction)
+}
+
 const EVENT: &str = "player://event";
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 #[cfg(not(test))]
@@ -83,6 +94,7 @@ const STREAM_START_TIMEOUT: Duration = Duration::from_secs(1);
 const EXTRACTION_TIMEOUT: Duration = Duration::from_secs(18);
 #[cfg(test)]
 const EXTRACTION_TIMEOUT: Duration = Duration::from_secs(1);
+const YT_DLP_SOCKET_TIMEOUT: Duration = Duration::from_secs(8);
 #[cfg(not(test))]
 const REPLY_TIMEOUT: Duration = Duration::from_secs(6);
 #[cfg(test)]
@@ -155,7 +167,7 @@ struct ActivePlayback {
     playback_op_id: Option<String>,
     /// Until mpv confirms audio startup, terminal failures belong to the play command.
     starting_stream: bool,
-    startup: Option<watch::Sender<Option<Result<(), Failure>>>>,
+    startup: Option<watch::Sender<Option<Result<Instant, Failure>>>>,
 }
 
 struct Shared {
@@ -567,6 +579,12 @@ pub struct Engine {
 
 type StreamResult = Result<Arc<ResolvedStream>, Failure>;
 
+struct StreamResolution {
+    stream: Arc<ResolvedStream>,
+    disposition: PrefetchDisposition,
+    lookup_us: u128,
+}
+
 #[derive(Clone)]
 struct ExtractionFlight {
     mode: ExtractionMode,
@@ -592,6 +610,8 @@ struct YtDlpStreamCache {
     in_flight: StdMutex<HashMap<String, ExtractionFlight>>,
     prefetch_sem: Arc<tokio::sync::Semaphore>,
     playback_sem: tokio::sync::Semaphore,
+    #[cfg(target_os = "linux")]
+    worker: Option<ytdlp_worker::Pool>,
     #[cfg(test)]
     test_extract: StdMutex<Option<TestExtraction>>,
 }
@@ -604,9 +624,21 @@ impl YtDlpStreamCache {
             in_flight: StdMutex::new(HashMap::new()),
             prefetch_sem: Arc::new(tokio::sync::Semaphore::new(prefetch_permits)),
             playback_sem: tokio::sync::Semaphore::new(1),
+            #[cfg(target_os = "linux")]
+            worker: None,
             #[cfg(test)]
             test_extract: StdMutex::new(None),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn with_experimental_worker(mut self) -> Self {
+        if std::env::var_os("NOCTANE_EXPERIMENTAL_YTDLP_WORKER").as_deref() == Some("1".as_ref()) {
+            self.worker = Some(ytdlp_worker::Pool::new(
+                self.prefetch_sem.available_permits(),
+            ));
+        }
+        self
     }
 
     fn get(&self, video_id: &str) -> Option<Arc<ResolvedStream>> {
@@ -635,6 +667,7 @@ impl YtDlpStreamCache {
             .filter(|stream| stream.extraction_mode.satisfies(mode))
     }
 
+    #[cfg(test)]
     fn has_compatible_flight(&self, video_id: &str, mode: ExtractionMode) -> bool {
         self.in_flight
             .lock()
@@ -653,6 +686,8 @@ impl YtDlpStreamCache {
         video_id: &str,
         yt_dlp_path: &std::path::Path,
         mode: ExtractionMode,
+        retry: bool,
+        background: bool,
     ) -> Result<ResolvedStream, Failure> {
         #[cfg(test)]
         {
@@ -674,46 +709,129 @@ impl YtDlpStreamCache {
             }
         }
 
+        if mode == ExtractionMode::Unchecked && !retry {
+            let primary = self
+                .extract_with_clients(video_id, yt_dlp_path, mode, true, background)
+                .await;
+            if matches!(
+                primary,
+                Ok(_) | Err(Failure::Executable | Failure::Replaced)
+            ) {
+                return primary;
+            }
+        }
+        self.extract_with_clients(video_id, yt_dlp_path, mode, false, background)
+            .await
+    }
+
+    async fn extract_with_clients(
+        &self,
+        video_id: &str,
+        yt_dlp_path: &std::path::Path,
+        mode: ExtractionMode,
+        primary: bool,
+        _background: bool,
+    ) -> Result<ResolvedStream, Failure> {
+        // Try direct VisionOS audio first. The combined fallback can still discover manifest-only audio.
+        let (extractor_args, profile, timeout) = if primary {
+            (
+                "youtube:player_client=visionos;skip=hls,dash",
+                "visionos_direct",
+                YT_DLP_SOCKET_TIMEOUT.min(EXTRACTION_TIMEOUT),
+            )
+        } else {
+            (
+                "youtube:player_client=visionos,tv_samsung",
+                "combined",
+                EXTRACTION_TIMEOUT,
+            )
+        };
         let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
-        let mut command = tokio::process::Command::new(yt_dlp_path);
-        command.kill_on_drop(true).args([
+        let socket_timeout = YT_DLP_SOCKET_TIMEOUT.as_secs().to_string();
+        let mut args = vec![
             "--print",
             "%(.{url,http_headers,available_at})j",
             "--extractor-args",
-            "youtube:player_client=visionos,tv_samsung",
+            extractor_args,
             "--format=bestaudio",
             "--no-playlist",
             "--skip-download",
             "--no-warnings",
             "--socket-timeout",
-            "8",
+            &socket_timeout,
             "--extractor-retries",
             "0",
-        ]);
+        ];
         if mode == ExtractionMode::Checked {
             // Validate only after the CDN has rejected the original media URL.
-            command.args(["--check-formats", "--retries", "0"]);
+            args.extend(["--check-formats", "--retries", "0"]);
         }
-        command.args(["--", &watch_url]);
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let output = tokio::time::timeout(EXTRACTION_TIMEOUT, command.output())
-            .await
-            .map_err(|_| Failure::Timeout)?
-            .map_err(|_| Failure::Executable)?;
-        if !output.status.success() {
-            // stderr can contain signed URLs, cookies and tokens. Classify it in memory only.
-            let diagnostic = String::from_utf8_lossy(&output.stderr);
-            return Err(diagnostic
-                .lines()
-                .rev()
-                .find_map(Failure::from_diagnostic)
-                .unwrap_or(Failure::Extraction));
+        args.extend(["--", &watch_url]);
+        let started = Instant::now();
+        let deadline = tokio::time::Instant::now() + timeout;
+        #[cfg(target_os = "linux")]
+        let mut backend = "cli";
+        #[cfg(not(target_os = "linux"))]
+        let backend = "cli";
+        let result = async {
+            #[cfg(target_os = "linux")]
+            if let Some(worker) = self
+                .worker
+                .as_ref()
+                .filter(|_| primary || mode == ExtractionMode::Checked)
+            {
+                match worker
+                    .extract(
+                        yt_dlp_path,
+                        video_id,
+                        &args,
+                        _background,
+                        !primary,
+                        self.ttl,
+                        deadline,
+                    )
+                    .await
+                {
+                    Ok(result) => {
+                        backend = "worker";
+                        return result;
+                    }
+                    Err(ytdlp_worker::Fault::Shutdown) => return Err(Failure::Replaced),
+                    Err(ytdlp_worker::Fault::Prewarming) => backend = "cli_prewarming",
+                    Err(ytdlp_worker::Fault::NotReady) => {}
+                    Err(_) => backend = "cli_fallback",
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            let mut command = tokio::process::Command::new(yt_dlp_path);
+            command.kill_on_drop(true).args(args);
+            #[cfg(windows)]
+            command.creation_flags(CREATE_NO_WINDOW);
+            let output = tokio::time::timeout_at(deadline, command.output())
+                .await
+                .map_err(|_| Failure::Timeout)?
+                .map_err(|_| Failure::Executable)?;
+            if !output.status.success() {
+                // stderr can contain signed URLs, cookies and tokens. Classify it in memory only.
+                return Err(extractor_failure(&String::from_utf8_lossy(&output.stderr)));
+            }
+            let info = serde_json::from_slice::<ExtractedStream>(&output.stdout)
+                .map_err(|_| Failure::InvalidUrl)?;
+            ResolvedStream::new(info, self.ttl)
         }
-
-        let info = serde_json::from_slice::<ExtractedStream>(&output.stdout)
-            .map_err(|_| Failure::InvalidUrl)?;
-        ResolvedStream::new(info, self.ttl)
+        .await;
+        perf_log(
+            "yt-dlp extraction attempt",
+            Some(&format!(
+                "video_id={video_id} mode={mode:?} profile={profile} backend={backend} extract_ms={} failure={:?}",
+                started.elapsed().as_millis(),
+                result.as_ref().err()
+            )),
+            None,
+        );
+        result
     }
 
     fn finish_in_flight(&self, video_id: &str, flight: &ExtractionFlight, result: StreamResult) {
@@ -833,20 +951,25 @@ impl YtDlpStreamCache {
                         .expect("playback semaphore is never closed"),
                 )
             };
-            let mut result = self.extract(&video_id, &yt_dlp_path, mode).await;
+            let lane_wait_us = start.elapsed().as_micros();
+            let mut result = self
+                .extract(&video_id, &yt_dlp_path, mode, false, background)
+                .await;
             if let Err(failure) = result {
                 log_stream_failure("extract", failure, 1, None, None);
                 if failure.transient() || failure == Failure::Expired {
-                    result = self.extract(&video_id, &yt_dlp_path, mode).await;
+                    result = self
+                        .extract(&video_id, &yt_dlp_path, mode, true, background)
+                        .await;
                     if let Err(failure) = result {
                         log_stream_failure("extract", failure, 2, None, None);
                     }
                 }
             }
-            result
+            (result, lane_wait_us)
         };
         tokio::pin!(resolve);
-        let result = loop {
+        let (result, lane_wait_us) = loop {
             tokio::select! {
                 biased;
                 _ = guard.flight.result.closed(), if !background => {
@@ -878,7 +1001,7 @@ impl YtDlpStreamCache {
         perf_log(
             extract_event,
             Some(&format!(
-                "video_id={video_id} checked={checked} resolve_ms={}",
+                "video_id={video_id} checked={checked} lane_wait_us={lane_wait_us} resolve_ms={}",
                 start.elapsed().as_millis()
             )),
             None,
@@ -897,28 +1020,43 @@ impl YtDlpStreamCache {
         guard.finish(result);
     }
 
-    /// Resolves a stream URL for playback, joining an existing in-flight extraction or starting
-    /// a playback-priority extraction. Never waits on the background prefetch budget.
+    #[cfg(test)]
     async fn resolve_for_play(
         self: &Arc<Self>,
         video_id: &str,
         yt_dlp_path: PathBuf,
         mode: ExtractionMode,
     ) -> StreamResult {
+        self.resolve_with_timing(video_id, yt_dlp_path, mode)
+            .await
+            .map(|resolved| resolved.stream)
+    }
+
+    /// Resolves through the cache, an existing flight, or a new playback-priority extraction.
+    async fn resolve_with_timing(
+        self: &Arc<Self>,
+        video_id: &str,
+        yt_dlp_path: PathBuf,
+        mode: ExtractionMode,
+    ) -> Result<StreamResolution, Failure> {
+        let lookup = Instant::now();
+        let cache_hit = |stream| StreamResolution {
+            stream,
+            disposition: PrefetchDisposition::Cached,
+            lookup_us: lookup.elapsed().as_micros(),
+        };
         if let Some(cached) = self.get_compatible(video_id, mode) {
-            perf_log("cache hit", Some(&format!("video_id={video_id}")), None);
-            return Ok(cached);
+            return Ok(cache_hit(cached));
         }
 
-        let mut rx = {
+        let (mut rx, disposition) = {
             let mut inflight = self.in_flight.lock().unwrap();
             if let Some(cached) = self.get_compatible(video_id, mode) {
-                perf_log("cache hit", Some(&format!("video_id={video_id}")), None);
-                return Ok(cached);
+                return Ok(cache_hit(cached));
             }
             let existing = inflight.get(video_id);
             if let Some(flight) = existing.filter(|flight| flight.mode.satisfies(mode)) {
-                flight.result.subscribe()
+                (flight.result.subscribe(), PrefetchDisposition::InFlight)
             } else {
                 // Reserve one checked successor. It waits for the unchecked extraction
                 // to finish, and all other checked callers join the reservation.
@@ -934,15 +1072,20 @@ impl YtDlpStreamCache {
                         .run_leader(vid, yt_dlp_path, None, None, flight, predecessor)
                         .await;
                 });
-                rx
+                (rx, PrefetchDisposition::Started)
             }
         };
+        let lookup_us = lookup.elapsed().as_micros();
 
         loop {
             if let Some(res) = rx.borrow().clone() {
                 return res.and_then(|stream| {
                     if stream.is_fresh() {
-                        Ok(stream)
+                        Ok(StreamResolution {
+                            stream,
+                            disposition,
+                            lookup_us,
+                        })
                     } else {
                         Err(Failure::Expired)
                     }
@@ -961,31 +1104,30 @@ impl YtDlpStreamCache {
         video_id: &str,
         yt_dlp_path: PathBuf,
         correlation: String,
+        reserve_for_intent: bool,
     ) -> PrefetchDisposition {
         if self.get(video_id).is_some() {
             return PrefetchDisposition::Cached;
         }
 
-        let permit = match self.prefetch_sem.clone().try_acquire_owned() {
-            Ok(p) => p,
-            Err(_) => return PrefetchDisposition::Busy,
-        };
-
-        let flight = {
+        let (flight, permit) = {
             let mut inflight = self.in_flight.lock().unwrap();
             if self.get(video_id).is_some() {
-                drop(inflight);
-                drop(permit);
                 return PrefetchDisposition::Cached;
             }
             if inflight.contains_key(video_id) {
-                drop(inflight);
-                drop(permit);
                 return PrefetchDisposition::InFlight;
             }
+            // Serialize admission with the flight check so passive work cannot take the last slot.
+            if reserve_for_intent && self.prefetch_sem.available_permits() <= 1 {
+                return PrefetchDisposition::Busy;
+            }
+            let Ok(permit) = self.prefetch_sem.clone().try_acquire_owned() else {
+                return PrefetchDisposition::Busy;
+            };
             let flight = ExtractionFlight::new(ExtractionMode::Unchecked);
             inflight.insert(video_id.to_string(), flight.clone());
-            flight
+            (flight, permit)
         };
 
         perf_log("prefetch requested", Some(&correlation), None);
@@ -1115,10 +1257,23 @@ impl Engine {
         });
         #[cfg(target_os = "linux")]
         let yt_dlp = super::linux::find_executable("yt-dlp".as_ref());
+        let yt_dlp_cache = YtDlpStreamCache::new(2);
+        #[cfg(target_os = "linux")]
+        let yt_dlp_cache = yt_dlp_cache.with_experimental_worker();
+        let yt_dlp_cache = Arc::new(yt_dlp_cache);
+        #[cfg(target_os = "linux")]
+        if let Some(cli) = yt_dlp.clone().filter(|_| yt_dlp_cache.worker.is_some()) {
+            let cache = Arc::clone(&yt_dlp_cache);
+            tauri::async_runtime::spawn(async move {
+                if let Some(worker) = &cache.worker {
+                    worker.prewarm(&cli).await;
+                }
+            });
+        }
         Engine {
             path,
             yt_dlp,
-            yt_dlp_cache: Arc::new(YtDlpStreamCache::new(2)),
+            yt_dlp_cache,
             playback_selection: StdMutex::default(),
             app: AppEmitter::Real(app),
             shared: Arc::new(Shared {
@@ -1466,8 +1621,10 @@ impl Engine {
             .and_then(|v| v.as_str())
             .unwrap_or("unknown")
             .to_string();
-        let (id, pending_map, rx, write_ms) = {
+        let queued_at = Instant::now();
+        let (id, pending_map, rx, write_time, queue_us, op_id) = {
             let mut guard = self.session.lock().await;
+            let queue_us = queued_at.elapsed().as_micros();
             if self.shutting_down.load(Ordering::SeqCst) {
                 return Err("the audio engine is shutting down".into());
             }
@@ -1495,6 +1652,16 @@ impl Engine {
             let id = self.id();
             let (tx, rx) = oneshot::channel();
             let is_load = cmd_name == "loadfile" && expected_generation.is_some();
+            let op_id = if is_load {
+                let active = self.shared.active.lock().unwrap();
+                if active.id == playback {
+                    active.playback_op_id.clone()
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             session.pending.lock().unwrap().insert(
                 id,
                 PendingRequest {
@@ -1533,22 +1700,33 @@ impl Engine {
                     return Err(format!("mpv IPC: {e}"));
                 }
             }
-            let write_ms = cmd_start.elapsed().as_millis();
-            (id, session.pending.clone(), rx, write_ms)
+            (
+                id,
+                session.pending.clone(),
+                rx,
+                cmd_start.elapsed(),
+                queue_us,
+                op_id,
+            )
         };
         let resp_start = Instant::now();
         if let Some(logger) = crate::perf_logging::get() {
             logger.log(PerfEntry {
-                op_id: new_op_id(),
+                op_id: op_id.clone().unwrap_or_else(new_op_id),
                 elapsed_ms: 0,
                 provider: None,
                 event: format!("playback.mpv_command_started:{}", cmd_name),
-                details: None,
+                details: Some(format!(
+                    "request_id={id} queue_us={queue_us} write_us={}",
+                    write_time.as_micros()
+                )),
             });
         }
         let outcome = match tokio::time::timeout(REPLY_TIMEOUT, rx).await {
             Ok(Ok((error, data))) if error == "success" => {
-                let resp_ms = resp_start.elapsed().as_millis();
+                let reply_time = resp_start.elapsed();
+                let resp_ms = reply_time.as_millis();
+                let write_ms = write_time.as_millis();
                 if resp_ms > 500 {
                     perf_log(
                         "mpv request",
@@ -1560,11 +1738,14 @@ impl Engine {
                 }
                 if let Some(logger) = crate::perf_logging::get() {
                     logger.log(PerfEntry {
-                        op_id: new_op_id(),
+                        op_id: op_id.unwrap_or_else(new_op_id),
                         elapsed_ms: 0,
                         provider: None,
                         event: format!("playback.mpv_command_completed:{}", cmd_name),
-                        details: Some(format!("write_ms={} resp_ms={}", write_ms, resp_ms)),
+                        details: Some(format!(
+                            "request_id={id} write_ms={write_ms} resp_ms={resp_ms} reply_us={}",
+                            reply_time.as_micros()
+                        )),
                     });
                 }
                 Ok(data)
@@ -1687,7 +1868,9 @@ impl Engine {
         if self.shared.generation.load(Ordering::SeqCst) != generation {
             return Err(Failure::Replaced.to_string());
         }
+        let session_start = Instant::now();
         let session_id = self.ensure_session_id().await?;
+        let session_us = session_start.elapsed().as_micros();
 
         let youtube_video = match &target {
             Target::Url(url) => url
@@ -1695,6 +1878,7 @@ impl Engine {
                 .and_then(|query| query.split('&').next()),
             Target::File(_) => None,
         };
+        let activation_start = Instant::now();
         let (playback_id, prev_gen) = self
             .shared
             .begin_playback(
@@ -1704,6 +1888,7 @@ impl Engine {
                 youtube_video.is_some(),
             )
             .map_err(|failure| failure.to_string())?;
+        let activation_us = activation_start.elapsed().as_micros();
 
         // Cached-use ownership lifecycle:
         // - Registration must succeed before cached playback submission and is associated with exact
@@ -1854,8 +2039,7 @@ impl Engine {
                 provider: None,
                 event: "playback.play_completed".to_string(),
                 details: Some(format!(
-                    "volume_ms={} yt_dlp_resolve_ms={} loadfile_ms={} pause_ms={}",
-                    volume_ms, yt_dlp_resolve_ms, loadfile_ms, pause_ms
+                    "session_us={session_us} activation_us={activation_us} volume_ms={volume_ms} yt_dlp_resolve_ms={yt_dlp_resolve_ms} loadfile_ms={loadfile_ms} pause_ms={pause_ms}"
                 )),
             });
         }
@@ -1874,6 +2058,7 @@ impl Engine {
         let mut resolve_ms = 0;
         let mut retried = false;
         let mut refreshed = false;
+        let mut recovering_since = None;
         for attempt in 1..=3 {
             if self.shared.active_playback_id() != id {
                 return Err(Failure::Replaced);
@@ -1886,12 +2071,9 @@ impl Engine {
                     } else {
                         ExtractionMode::Unchecked
                     };
-                    let cache_hit = self.yt_dlp_cache.get_compatible(video_id, mode).is_some();
-                    let joined =
-                        !cache_hit && self.yt_dlp_cache.has_compatible_flight(video_id, mode);
                     let resolve =
                         self.yt_dlp_cache
-                            .resolve_for_play(video_id, yt_dlp.clone(), mode);
+                            .resolve_with_timing(video_id, yt_dlp.clone(), mode);
                     let resolved = tokio::select! {
                         biased;
                         failure = self.wait_for_playback_change(id) => Err(failure),
@@ -1908,18 +2090,22 @@ impl Engine {
                     })?;
                     let ms = resolve_start.elapsed().as_millis();
                     resolve_ms += ms;
-                    let client = resolved.client.unwrap_or("unknown");
-                    let extraction_mode = resolved.extraction_mode;
+                    let cache_hit = resolved.disposition == PrefetchDisposition::Cached;
+                    let joined = resolved.disposition == PrefetchDisposition::InFlight;
+                    let lookup_us = resolved.lookup_us;
+                    let client = resolved.stream.client.unwrap_or("unknown");
+                    let extraction_mode = resolved.stream.extraction_mode;
                     let available_at = resolved
+                        .stream
                         .available_at
                         .and_then(|deadline| deadline.duration_since(std::time::UNIX_EPOCH).ok())
                         .map(|duration| duration.as_millis());
                     perf_log(
                         "play cache resolved",
-                        Some(&format!("video_id={video_id} cache_hit={cache_hit} in_flight_join={joined} checked_recovery={refreshed} requested_mode={mode:?} extraction_mode={extraction_mode:?} resolve_ms={ms} client={client} available_at_ms={available_at:?}")),
+                        Some(&format!("video_id={video_id} cache_hit={cache_hit} in_flight_join={joined} lookup_us={lookup_us} checked_recovery={refreshed} requested_mode={mode:?} extraction_mode={extraction_mode:?} resolve_ms={ms} client={client} available_at_ms={available_at:?}")),
                         Some(op_id),
                     );
-                    stream = Some(resolved);
+                    stream = Some(resolved.stream);
                 }
             }
 
@@ -1953,13 +2139,16 @@ impl Engine {
                 }
             };
             let failure = match result {
-                Ok((load_ms, pause_ms)) => {
+                Ok((load_ms, pause_ms, confirmed_at)) => {
                     perf_log(
                         "playback.mpv_stream_ready",
                         Some(&format!(
-                            "generation={} attempt={attempt} media_start_ms={}",
+                            "generation={} attempt={attempt} media_start_ms={} recovery_ms={}",
                             id.generation,
-                            start.elapsed().as_millis()
+                            confirmed_at.saturating_duration_since(start).as_millis(),
+                            recovering_since.map_or(0, |since| confirmed_at
+                                .saturating_duration_since(since)
+                                .as_millis()),
                         )),
                         Some(op_id),
                     );
@@ -1978,6 +2167,7 @@ impl Engine {
             let Some(rejected) = &stream else {
                 return Err(failure);
             };
+            recovering_since.get_or_insert_with(Instant::now);
             if !retried
                 && !refreshed
                 && rejected.is_fresh()
@@ -2044,7 +2234,7 @@ impl Engine {
         url: &str,
         headers: &[(String, String)],
         direct_stream: bool,
-    ) -> Result<(u128, u128), Failure> {
+    ) -> Result<(u128, u128, Instant), Failure> {
         let (tx, mut rx) = watch::channel(None);
         {
             let mut active = self.shared.active.lock().unwrap();
@@ -2093,7 +2283,7 @@ impl Engine {
         if self.shared.generation.load(Ordering::SeqCst) != id.generation {
             return Err(Failure::Replaced);
         }
-        outcome.map(|()| (load_ms, pause_ms))
+        outcome.map(|confirmed_at| (load_ms, pause_ms, confirmed_at))
     }
 
     pub async fn pause(&self) -> Result<(), String> {
@@ -2178,10 +2368,16 @@ impl Engine {
             None => return Ok(PrefetchDisposition::Unavailable),
         };
 
-        let disposition = match self
-            .yt_dlp_cache
-            .try_start_prefetch(video_id, yt_dlp, correlation)
-        {
+        let reserve_for_intent = matches!(
+            source.as_deref(),
+            Some("visible_window" | "home_remaining" | "catalog_discovered")
+        );
+        let disposition = match self.yt_dlp_cache.try_start_prefetch(
+            video_id,
+            yt_dlp,
+            correlation,
+            reserve_for_intent,
+        ) {
             PrefetchDisposition::Cached => {
                 perf_log(
                     "prefetch cache hit",
@@ -2271,6 +2467,10 @@ impl Engine {
         self.shutting_down.store(true, Ordering::SeqCst);
         // Prevent stale terminal/event handling from mutating post-shutdown state.
         self.shared.clear_active_playback();
+        #[cfg(target_os = "linux")]
+        if let Some(worker) = &self.yt_dlp_cache.worker {
+            worker.shutdown().await;
+        }
         let taken = {
             let mut slot = self.session.lock().await;
             slot.take()
@@ -2375,7 +2575,7 @@ async fn read_loop<R>(
                         {
                             active.starting_stream = false;
                             if let Some(tx) = active.startup.take() {
-                                let _ = tx.send(Some(Ok(())));
+                                let _ = tx.send(Some(Ok(Instant::now())));
                             }
                             let ready = active.clone();
                             drop(active);
@@ -4259,7 +4459,7 @@ mod tests {
         let mut calls = controlled_extractions(&cache);
 
         assert_eq!(
-            cache.try_start_prefetch("video", path.clone(), "fixture".into()),
+            cache.try_start_prefetch("video", path.clone(), "fixture".into(), false),
             PrefetchDisposition::Started
         );
         let (mode, release_prefetch) = tokio::time::timeout(Duration::from_secs(2), calls.recv())
@@ -4334,6 +4534,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn yt_dlp_passive_prefetch_leaves_capacity_for_intent_and_dedupes_at_capacity() {
+        let cache = test_yt_dlp_cache(2);
+        let path = PathBuf::from("yt-dlp");
+        cache.set_test_extract(Some(Arc::new(|id, _| {
+            Ok(format!("https://example.test/{id}"))
+        })));
+
+        assert_eq!(
+            cache.try_start_prefetch("visible", path.clone(), "visible".into(), true),
+            PrefetchDisposition::Started,
+        );
+        assert_eq!(
+            cache.try_start_prefetch("overscan", path.clone(), "visible".into(), true),
+            PrefetchDisposition::Busy,
+        );
+        assert_eq!(
+            cache.try_start_prefetch("focus", path.clone(), "focus".into(), false),
+            PrefetchDisposition::Started,
+        );
+        assert_eq!(
+            cache.try_start_prefetch("focus", path.clone(), "queue_next".into(), false),
+            PrefetchDisposition::InFlight,
+        );
+        assert_eq!(
+            cache.try_start_prefetch("other", path.clone(), "hover".into(), false),
+            PrefetchDisposition::Busy,
+        );
+        let resolved = cache
+            .resolve_with_timing("focus", path, ExtractionMode::Unchecked)
+            .await
+            .unwrap();
+        assert_eq!(resolved.disposition, PrefetchDisposition::InFlight);
+        assert_eq!(resolved.stream.url, "https://example.test/focus");
+    }
+
+    #[tokio::test]
     async fn yt_dlp_prefetch_and_play_share_checked_recovery_when_it_starts_first() {
         use ExtractionMode::{Checked, Unchecked};
         let cache = Arc::new(YtDlpStreamCache::new(1));
@@ -4348,7 +4584,7 @@ mod tests {
             .unwrap();
         assert_eq!(mode, Checked);
         assert_eq!(
-            cache.try_start_prefetch("video", path.clone(), "fixture".into()),
+            cache.try_start_prefetch("video", path.clone(), "fixture".into(), false),
             PrefetchDisposition::InFlight
         );
         assert_eq!(cache.prefetch_sem.available_permits(), 1);
@@ -4391,6 +4627,7 @@ mod tests {
             "v2",
             PathBuf::from("yt-dlp"),
             "video_id=v2 request_id=r1 source=bg".into(),
+            false,
         );
         assert_eq!(start, PrefetchDisposition::Started);
         started.notified().await;
@@ -4443,6 +4680,7 @@ mod tests {
             "v3",
             PathBuf::from("yt-dlp"),
             "video_id=v3 request_id=r2 source=bg".into(),
+            false,
         );
         assert_eq!(
             start,
@@ -4528,6 +4766,7 @@ mod tests {
             "bg",
             PathBuf::from("yt-dlp"),
             "video_id=bg request_id=b source=bg".into(),
+            false,
         );
         assert_eq!(started, PrefetchDisposition::Started);
         prefetch_started.notified().await;
@@ -4574,6 +4813,7 @@ mod tests {
             "v5",
             PathBuf::from("yt-dlp"),
             "video_id=v5 request_id=r1 source=bg".into(),
+            false,
         );
         assert_eq!(s1, PrefetchDisposition::Started);
         started.notified().await;
@@ -4581,11 +4821,13 @@ mod tests {
             "v5",
             PathBuf::from("yt-dlp"),
             "video_id=v5 request_id=r2 source=bg".into(),
+            false,
         );
         let s3 = cache.try_start_prefetch(
             "v5",
             PathBuf::from("yt-dlp"),
             "video_id=v5 request_id=r3 source=bg".into(),
+            false,
         );
         assert!(matches!(
             s2,
@@ -4607,6 +4849,7 @@ mod tests {
             "v5",
             PathBuf::from("yt-dlp"),
             "video_id=v5 request_id=r4 source=bg".into(),
+            false,
         );
         assert_eq!(s4, PrefetchDisposition::Cached);
         assert_eq!(calls.load(Ordering::SeqCst), 1);

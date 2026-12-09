@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import { LogIn, Mail, Lock, Eye, EyeOff, User, Music, Loader2 } from "lucide-react";
 import { GlassPanel } from "@/components/ui/GlassPanel";
-import { GradientText } from "@/components/ui/GradientText";
 import { cn } from "@/utils/cn";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/services/toast";
@@ -161,9 +160,9 @@ export function AuthView() {
               </div>
               <div className="flex flex-col">
                 <span className="text-[10px] tracking-wider uppercase text-fg-faint letter-spacing-wide">YOUR MUSIC. YOUR SPACE.</span>
-                <GradientText className="text-[clamp(34px,4vw,52px)] font-bold leading-[1.06] tracking-tight">
+                <span className="text-fg text-[clamp(34px,4vw,52px)] font-bold leading-[1.06] tracking-tight">
                   Find your own frequency.
-                </GradientText>
+                </span>
               </div>
             </div>
             <p className="text-sm leading-relaxed text-fg-dim max-w-[340px]">
@@ -173,7 +172,7 @@ export function AuthView() {
               {[1, 2, 3, 4].map((i) => (
                 <div
                   key={i}
-                  className="h-full w-[3px] rounded-full bg-gradient-to-b from-accent via-accent-pink to-accent-blue animate-pulse"
+                  className="h-full w-[3px] rounded-full bg-maple animate-pulse"
                   style={{ animationDelay: `${i * 0.2}s`, height: `var(--h${i})` }}
                 />
               ))}
@@ -200,7 +199,7 @@ export function AuthView() {
                 className={cn(
                   "flex items-center justify-center rounded-lg h-10 text-sm font-medium transition-all duration-200",
                   mode === "signup"
-                    ? "bg-accent/20 border border-accent/40 text-accent shadow-[inset_0_0_0_1px_rgba(190,171,255,.2)]"
+                    ? "bg-accent/20 border border-accent/40 text-accent"
                     : "text-fg-dim hover:bg-white/10 hover:text-fg",
                 )}
               >
@@ -212,7 +211,7 @@ export function AuthView() {
                 className={cn(
                   "flex items-center justify-center rounded-lg h-10 text-sm font-medium transition-all duration-200",
                   mode === "login"
-                    ? "bg-accent/20 border border-accent/40 text-accent shadow-[inset_0_0_0_1px_rgba(190,171,255,.2)]"
+                    ? "bg-accent/20 border border-accent/40 text-accent"
                     : "text-fg-dim hover:bg-white/10 hover:text-fg",
                 )}
               >
@@ -320,7 +319,7 @@ export function AuthView() {
                 variant="primary"
                 type="submit"
                 disabled={loading || !canSubmit}
-                className="w-full h-[48px] text-base font-bold shadow-[0_10px_28px_rgba(132,100,238,.25)] hover:scale-[1.005] active:scale-[0.995]"
+                className="w-full h-[48px] text-base font-bold hover:scale-[1.005] active:scale-[0.995]"
               >
                 {loading ? (
                   <>

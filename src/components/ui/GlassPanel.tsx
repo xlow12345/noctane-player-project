@@ -10,13 +10,12 @@ interface GlassPanelProps {
   borderless?: boolean;
 }
 
-/** Glassmorphism panel matching the HTML reference visual style.
- *  Uses backdrop-filter blur with subtle borders and background. */
+/** Shared surface with compatibility classes for existing route layouts. */
 export function GlassPanel({ children, className, strong = false, borderless = false }: GlassPanelProps) {
   return (
     <div
       className={cn(
-        "rounded-[20px]",
+        strong ? "rounded-panel" : "rounded-media",
         strong ? "glass-panel" : "glass",
         borderless ? "border-transparent" : undefined,
         className,

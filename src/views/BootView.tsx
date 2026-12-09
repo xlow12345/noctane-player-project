@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GradientText } from "@/components/ui/GradientText";
-import { cn } from "@/utils/cn";
+import { Button } from "@/components/ui/Button";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useCatalogStore } from "@/store/catalogStore";
-
-const BOOT_BG = "#07060D";
-const LOGO_STROKE = "#F3F0FB";
-const CIRCLE_FILL = "#B9A9FA";
-
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 /** Computes the waving polyline points for the Noctane logo (matches the HTML reference LOGO). */
 function logoPoints(width: number, height: number): number[] {
@@ -41,7 +34,6 @@ interface BootViewProps {
 
 export function BootView({ onComplete }: BootViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState("Initializing…");
@@ -52,18 +44,6 @@ export function BootView({ onComplete }: BootViewProps) {
   const libraryError = useLibraryStore((s) => s.error);
   const catalogStatus = useCatalogStore((s) => s.status);
   const catalogError = useCatalogStore((s) => s.error);
-  const reducedMotion = useRef<boolean>(false);
-
-  // Detect reduced motion preference
-  useEffect(() => {
-    const mq = window.matchMedia(REDUCED_MOTION_QUERY);
-    reducedMotion.current = mq.matches;
-    const handler = () => {
-      reducedMotion.current = mq.matches;
-    };
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
 
   // Draw the animated Noctane logo on canvas
   const draw = useCallback(() => {
@@ -82,16 +62,11 @@ export function BootView({ onComplete }: BootViewProps) {
     const w = rect.width;
     const h = rect.height;
 
-    // Background
-    ctx.fillStyle = BOOT_BG;
-    ctx.fillRect(0, 0, w, h);
-
-    // Gradient glow behind logo
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, "rgba(123, 92, 255, 0.15)");
-    grad.addColorStop(0.5, "rgba(200, 109, 215, 0.1)");
-    grad.addColorStop(1, "rgba(63, 167, 255, 0.15)");
-    ctx.fillStyle = grad;
+    const theme = getComputedStyle(canvas);
+    const background = theme.getPropertyValue("--color-app").trim();
+    const foreground = theme.getPropertyValue("--color-fg").trim();
+    const maple = theme.getPropertyValue("--color-maple").trim();
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, w, h);
 
     // Draw logo polyline
@@ -103,7 +78,7 @@ export function BootView({ onComplete }: BootViewProps) {
     for (let i = 2; i < pts.length; i += 2) {
       ctx.lineTo(pts[i], pts[i + 1]);
     }
-    ctx.strokeStyle = LOGO_STROKE;
+    ctx.strokeStyle = foreground;
     ctx.lineWidth = 6;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -121,48 +96,20 @@ export function BootView({ onComplete }: BootViewProps) {
     const rightX = pts[pts.length - 2];
     const rightY = pts[pts.length - 1];
 
-    ctx.fillStyle = CIRCLE_FILL;
+    ctx.fillStyle = maple;
     ctx.beginPath();
     ctx.arc(leftX, leftY, circleRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(rightX, rightY, circleRadius, 0, Math.PI * 2);
     ctx.fill();
-
-    // Subtle glow around circles
-    ctx.save();
-    ctx.shadowColor = "#B9A9FA";
-    ctx.shadowBlur = circleRadius * 0.5;
-    ctx.fillStyle = CIRCLE_FILL;
-    ctx.beginPath();
-    ctx.arc(leftX, leftY, circleRadius * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(rightX, rightY, circleRadius * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
   }, [progress]);
 
-  // Animation loop
-  const animate = useCallback(
-    () => {
-      draw();
-      rafRef.current = requestAnimationFrame(animate);
-    },
-    [draw],
-  );
-
-  // Start the animation loop
   useEffect(() => {
     draw();
-    if (!reducedMotion.current) {
-      rafRef.current = requestAnimationFrame(animate);
-    }
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [draw, animate]);
+    window.addEventListener("resize", draw);
+    return () => window.removeEventListener("resize", draw);
+  }, [draw]);
 
   // Track real initialization progress from stores
   useEffect(() => {
@@ -233,13 +180,7 @@ export function BootView({ onComplete }: BootViewProps) {
   const showError = initializingError && (libraryStatus === "error" || catalogStatus === "error");
 
   return (
-      <div
-        className={cn(
-          "fixed inset-0 z-50 flex flex-col items-center justify-center text-fg transition-opacity duration-700",
-        )}
-        style={{ backgroundColor: "#07060D" }}
-        onClick={handleTransition}
-      >
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-app text-fg" onClick={handleTransition}>
       <div className="flex flex-col items-center justify-center gap-6">
         <div className="relative">
           <canvas
@@ -248,15 +189,15 @@ export function BootView({ onComplete }: BootViewProps) {
             aria-label="Noctane logo"
           />
         </div>
-        <GradientText className="text-[clamp(34px,4vw,52px)] font-bold tracking-tight">
+        <span className="font-display text-display font-medium tracking-tight">
           Noctane
-        </GradientText>
+        </span>
         <div className="flex w-full max-w-[320px] items-center justify-between px-4">
           <span className="text-sm font-medium text-fg-dim">{statusText}</span>
           {progress > 0 && progress < 1 && (
             <div className="h-1 w-20 rounded-full bg-white/10 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-accent via-accent-pink to-accent-blue"
+                className="h-full bg-accent"
                 style={{ width: `${progress * 100}%` }}
               />
             </div>
@@ -267,10 +208,11 @@ export function BootView({ onComplete }: BootViewProps) {
             {initializingError}
           </div>
         )}
-        {!reducedMotion.current && (
-          <p className="mt-2 text-[10px] text-fg-faint uppercase tracking-wider">
-            Click anywhere to continue
-          </p>
+        {resolved && (
+          <Button onClick={(event) => {
+            event.stopPropagation();
+            handleTransition();
+          }}>Continue</Button>
         )}
       </div>
     </div>

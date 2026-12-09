@@ -18,12 +18,20 @@ import { usePlayerStore } from "@/store/playerStore";
 import { Router } from "./Router";
 import { perfLogEvent } from "@/services/perfApi";
 import { useRoute } from "@/store/navigationStore";
+import { useSettingsStore } from "@/store/settingsStore";
 
 export function App() {
   const [bootComplete, setBootComplete] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const initialize = useAuthStore((s) => s.initialize);
   const route = useRoute();
+  const reduceMotion = useSettingsStore((state) => state.reduceMotion);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-reduce-motion", reduceMotion);
+    return () => { root.removeAttribute("data-reduce-motion"); };
+  }, [reduceMotion]);
 
   useEffect(() => {
     void initialize();
@@ -33,7 +41,8 @@ export function App() {
     // Resolve and attach MPV (or the HTML fallback) while the boot screen is visible,
     // rather than adding the engine-selection IPC round trip to the first Play click.
     usePlayerStore.getState().prepareEngine();
-    void useCatalogStore.getState().loadHome();
+    const catalog = useCatalogStore.getState();
+    if (catalog.status === "idle") void catalog.loadHome();
     void useLibraryStore.getState().refresh();
     perfLogEvent(crypto.randomUUID(), null, "app.mounted", null);
     startDiscordPresenceSync();
@@ -46,16 +55,20 @@ export function App() {
 
   return (
     <div className="relative isolate flex h-full flex-col bg-app text-fg">
-      <CanvasBg disabled={false} brightnessScale={0.25} className="z-0 pointer-events-none" />
       <TitleBar overlay={route.page === "auth"} />
       {route.page === "auth" ? (
         <AuthView />
       ) : (
-        <div className="lovable-shell relative z-10 min-h-0 flex-1">
+        <div className="app-shell">
+          <a className="app-skip-link" href="#app-main" onClick={(event) => {
+            event.preventDefault();
+            document.getElementById("app-main")?.focus({ preventScroll: true });
+          }}>Skip to content</a>
           <Sidebar />
-          <div className="lovable-main-panel glass-panel">
+          <div className="app-workspace">
+            <CanvasBg />
             <TopBar />
-            <main className="lovable-page-content"><Router /></main>
+            <main id="app-main" className="app-page-content" tabIndex={-1}><Router /></main>
           </div>
           <PlayerBar onOpenNowPlaying={() => setNowPlayingOpen(true)} />
         </div>

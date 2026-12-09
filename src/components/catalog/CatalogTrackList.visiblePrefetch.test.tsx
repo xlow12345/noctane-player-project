@@ -1,5 +1,5 @@
 ﻿import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act } from "@testing-library/react";
+import { render, act, cleanup, fireEvent } from "@testing-library/react";
 
 const prefetchYtDlp = vi.fn<(videoId: string, requestId?: string, source?: string) => Promise<void>>(() =>
   Promise.resolve(),
@@ -57,8 +57,11 @@ describe("CatalogTrackList proactive visible prefetch", () => {
       observe() {}
       disconnect() {}
     };
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(168);
   });
   afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     (globalThis as any).ResizeObserver = originalResizeObserver;
   });
@@ -71,11 +74,9 @@ describe("CatalogTrackList proactive visible prefetch", () => {
     await act(async () => {
       vi.advanceTimersByTime(120);
     });
-    expect(prefetchYtDlp).toHaveBeenCalledTimes(3); // bounded
+    expect(prefetchYtDlp).toHaveBeenCalledTimes(1);
     expect(prefetchYtDlp.mock.calls.map((c) => [c[0], c[2]])).toEqual([
       ["v1", "visible_window"],
-      ["v2", "visible_window"],
-      ["v3", "visible_window"],
     ]);
   });
 
@@ -99,5 +100,24 @@ describe("CatalogTrackList proactive visible prefetch", () => {
     const ids = prefetchYtDlp.mock.calls.map((c) => c[0]);
     expect(ids).not.toContain("ytOff");
     expect(prefetchYtDlp).not.toHaveBeenCalled();
+  });
+
+  it("uses the settled viewport instead of overscan and drops undispatched work on unmount", async () => {
+    const { CatalogTrackList: List } = await import("@/components/catalog/CatalogTrackList");
+    const tracks = Array.from({ length: 20 }, (_, i) => base(`v${i}`, "youtubemusic"));
+    const { getByRole, unmount } = render(<List tracks={tracks} />);
+    const list = getByRole("table");
+    list.scrollTop = 5 * 56 + 40;
+    fireEvent.scroll(list);
+    list.scrollTop = 9 * 56 + 40;
+    fireEvent.scroll(list);
+    await act(async () => { vi.advanceTimersByTime(120); });
+    expect(prefetchYtDlp.mock.calls.map(([id]) => id)).toEqual(["v9"]);
+
+    list.scrollTop = 13 * 56 + 40;
+    fireEvent.scroll(list);
+    unmount();
+    await act(async () => { vi.advanceTimersByTime(120); });
+    expect(prefetchYtDlp.mock.calls.map(([id]) => id)).toEqual(["v9"]);
   });
 });

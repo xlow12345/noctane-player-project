@@ -86,14 +86,77 @@ describe("hover prefetch scheduling", () => {
     vi.useRealTimers();
   });
 
-  it("admits hover only after 500ms dwell if not evicted", async () => {
+  it("admits hover only after 150ms dwell if not evicted", async () => {
     const mod = await import("@/store/playerStore");
     mod.scheduleHoverYtDlpPrefetch("vidH");
-    vi.advanceTimersByTime(499);
+    vi.advanceTimersByTime(149);
     expect(prefetchYtDlp).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(prefetchYtDlp).toHaveBeenCalledTimes(1);
     expect(prefetchYtDlp).toHaveBeenCalledWith("vidH", expect.any(String), "hover");
+  });
+
+  it("cancels brief pointer and keyboard focus passes before dispatch", async () => {
+    const mod = await import("@/store/playerStore");
+    const leave = mod.scheduleHoverYtDlpPrefetch("passed");
+    const blur = mod.scheduleHoverYtDlpPrefetch("tabbed", "focus");
+    vi.advanceTimersByTime(100);
+    leave?.();
+    blur?.();
+    mod.scheduleHoverYtDlpPrefetch("focused", "focus");
+    vi.advanceTimersByTime(150);
+    expect(prefetchYtDlp.mock.calls.map(([id, , source]) => [id, source])).toEqual([["focused", "focus"]]);
+  });
+
+  it("drops a hovered track that leaves while waiting to dispatch", async () => {
+    const releases: Array<() => void> = [];
+    prefetchYtDlp.mockImplementation(() => new Promise<void>((resolve) => releases.push(resolve)));
+    const mod = await import("@/store/playerStore");
+    for (const id of ["busy1", "busy2", "busy3"]) {
+      mod.requestYtDlpPrefetch(id, "background", "visible_window");
+    }
+    const leave = mod.scheduleHoverYtDlpPrefetch("gone");
+    vi.advanceTimersByTime(150);
+    leave?.();
+    releases.forEach((release) => release());
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(prefetchYtDlp.mock.calls.map(([id]) => id)).toEqual(["busy1", "busy2", "busy3"]);
+    prefetchYtDlp.mockImplementation(() => Promise.resolve());
+  });
+
+  it("does not restore a passive request when the visible row already unmounted", async () => {
+    const releases: Array<() => void> = [];
+    prefetchYtDlp.mockImplementation(() => new Promise<void>((resolve) => releases.push(resolve)));
+    const mod = await import("@/store/playerStore");
+    for (const id of ["busy1", "busy2", "busy3"]) {
+      mod.requestYtDlpPrefetch(id, "background", "visible_window");
+    }
+
+    const unmount = mod.prefetchVisibleYtDlpTracks(["gone"]);
+    const leave = mod.scheduleHoverYtDlpPrefetch("gone");
+    vi.advanceTimersByTime(150);
+    unmount();
+    leave?.();
+    releases.forEach((release) => release());
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(prefetchYtDlp.mock.calls.map(([id]) => id)).toEqual(["busy1", "busy2", "busy3"]);
+    prefetchYtDlp.mockImplementation(() => Promise.resolve());
+  });
+
+  it("allows explicit focus to reoffer a visible track rejected for capacity", async () => {
+    const mod = await import("@/store/playerStore");
+    prefetchYtDlp.mockResolvedValueOnce("busy");
+    mod.requestYtDlpPrefetch("target", "background", "visible_window");
+    await flushMicrotasks();
+    await flushMicrotasks();
+    mod.scheduleHoverYtDlpPrefetch("target", "focus");
+    vi.advanceTimersByTime(150);
+    expect(prefetchYtDlp.mock.calls.map(([id, , source]) => [id, source])).toEqual([
+      ["target", "visible_window"],
+      ["target", "focus"],
+    ]);
   });
 
   it("three different hover timers can coexist", async () => {
@@ -101,7 +164,7 @@ describe("hover prefetch scheduling", () => {
     mod.scheduleHoverYtDlpPrefetch("vid1");
     mod.scheduleHoverYtDlpPrefetch("vid2");
     mod.scheduleHoverYtDlpPrefetch("vid3");
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(150);
     expect(prefetchYtDlp).toHaveBeenCalledTimes(3);
     expect(prefetchYtDlp.mock.calls.map((c) => c[0]).sort()).toEqual(["vid1", "vid2", "vid3"]);
     expect(prefetchYtDlp.mock.calls.every((c) => c[2] === "hover")).toBe(true);
@@ -113,7 +176,7 @@ describe("hover prefetch scheduling", () => {
     mod.scheduleHoverYtDlpPrefetch("vid2");
     mod.scheduleHoverYtDlpPrefetch("vid3");
     mod.scheduleHoverYtDlpPrefetch("vid4"); // evicts vid1 only
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(150);
     expect(prefetchYtDlp).toHaveBeenCalledTimes(3);
     const ids = prefetchYtDlp.mock.calls.map((c) => c[0]).sort();
     expect(ids).toEqual(["vid2", "vid3", "vid4"]);
@@ -126,14 +189,14 @@ describe("hover prefetch scheduling", () => {
     expect(droppedForOldest).toBe(true);
   });
 
-  it("re-hovering the same video resets its 500ms timer", async () => {
+  it("re-hovering the same video resets its 150ms timer", async () => {
     const mod = await import("@/store/playerStore");
     mod.scheduleHoverYtDlpPrefetch("vid1");
-    vi.advanceTimersByTime(400);
-    mod.scheduleHoverYtDlpPrefetch("vid1"); // reset dwell
-    vi.advanceTimersByTime(400);
-    expect(prefetchYtDlp).not.toHaveBeenCalled();
     vi.advanceTimersByTime(100);
+    mod.scheduleHoverYtDlpPrefetch("vid1"); // reset dwell
+    vi.advanceTimersByTime(100);
+    expect(prefetchYtDlp).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
     expect(prefetchYtDlp).toHaveBeenCalledTimes(1);
     expect(prefetchYtDlp).toHaveBeenCalledWith("vid1", expect.any(String), "hover");
   });
@@ -345,7 +408,7 @@ describe("global scheduler (F1.54 Phase 2)", () => {
     await flushMicrotasks();
   });
 
-  it("dispatches highest priority first; equal priorities use enqueue order", async () => {
+  it("dispatches hovered tracks before passive candidates at the same priority", async () => {
     let resolveGate: Array<() => void> = [];
     prefetchYtDlp.mockImplementation(() => new Promise<void>((r) => { resolveGate.push(r); }));
     const mod = await import("@/store/playerStore");
@@ -353,7 +416,7 @@ describe("global scheduler (F1.54 Phase 2)", () => {
     mod.requestYtDlpPrefetch("g1", "background", "hover");
     mod.requestYtDlpPrefetch("g2", "background", "hover");
     mod.requestYtDlpPrefetch("g3", "background", "hover");
-    // pending: P3, P2, P2 (equal to previous P2 -> enqueue order)
+    // pending: P3, passive P2, and hovered P2
     mod.requestYtDlpPrefetch("p3", "background", "home_remaining");
     mod.requestYtDlpPrefetch("p2a", "background", "visible_window");
     vi.advanceTimersByTime(120);
@@ -367,7 +430,7 @@ describe("global scheduler (F1.54 Phase 2)", () => {
     await flushMicrotasks();
     const ids = prefetchYtDlp.mock.calls.map((c) => c[0]);
     const tail = ids.filter((id) => id === "p2a" || id === "p2b" || id === "p3");
-    expect(tail).toEqual(["p2a", "p2b", "p3"]);
+    expect(tail).toEqual(["p2b", "p2a", "p3"]);
   });
 
   it("lets lower priorities progress when higher-priority work becomes idle", async () => {

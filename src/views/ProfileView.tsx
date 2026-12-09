@@ -94,8 +94,7 @@ export function ProfileView({ id }: { id: string }) {
 
   return (
     <div className="lovable-profile flex h-full flex-col bg-app text-fg">
-      <div className="relative h-36 shrink-0 overflow-hidden bg-gradient-to-r from-accent/80 via-accent-pink/60 to-sky-500/50">
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent to-app/80" />
+      <div className="relative h-36 shrink-0 overflow-hidden bg-surface">
       </div>
 
       <div className="relative z-10 -mt-16 flex min-h-0 flex-1 flex-col">

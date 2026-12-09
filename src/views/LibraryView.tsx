@@ -40,7 +40,7 @@ function LibraryTabs({ activeTab, onChange }: { activeTab: LibraryTab; onChange:
             className={cn(
               "flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm transition-all duration-200",
               isActive
-                ? "bg-accent/10 border border-accent/30 text-accent shadow-[0_0_20px_rgba(123,92,255,0.15)]"
+                ? "bg-accent/10 border border-accent/30 text-accent"
                 : "bg-white/5 border border-transparent text-fg-dim hover:bg-white/10 hover:text-fg",
             )}
           >

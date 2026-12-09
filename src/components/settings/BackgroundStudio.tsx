@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Droplets, Layers, Palette, Plus, Zap } from "lucide-react";
 import { GlassPanel } from "@/components/ui/GlassPanel";
-import { useSettingsStore, type BackgroundMode } from "@/store/settingsStore";
+import { themeBackgroundColors, useSettingsStore, type BackgroundMode } from "@/store/settingsStore";
 import { cn } from "@/utils/cn";
 
 const modes: { id: BackgroundMode; icon: typeof Droplets; description: string }[] = [
@@ -13,7 +13,7 @@ const modes: { id: BackgroundMode; icon: typeof Droplets; description: string }[
 
 export function BackgroundStudio() {
   const mode = useSettingsStore((s) => s.backgroundMode);
-  const colors = useSettingsStore((s) => s.backgroundColors);
+  const colors = useSettingsStore((s) => themeBackgroundColors(s.backgroundColors));
   const brightness = useSettingsStore((s) => s.backgroundBrightness);
   const speed = useSettingsStore((s) => s.backgroundSpeed);
   const filmGrain = useSettingsStore((s) => s.filmGrain);
@@ -47,7 +47,7 @@ export function BackgroundStudio() {
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {modes.map(({ id, icon: Icon, description }) => (
             <button key={id} type="button" aria-pressed={mode === id} onClick={() => setPreference("backgroundMode", id)} className={cn("rounded-xl border p-3 text-left transition-colors", mode === id ? "border-accent ring-1 ring-accent" : "border-white/10 hover:bg-white/5")}>
-              <span className="mb-2 block h-16 rounded-lg" style={{ background: id === "plain" ? "#100f19" : `radial-gradient(circle at 70% 70%, ${colors[2]}, transparent 55%), radial-gradient(circle at 35% 30%, ${colors[0]}, ${colors[1]})` }} />
+              <span className="mb-2 block h-16 rounded-lg" style={{ background: id === "plain" ? "var(--color-app)" : `radial-gradient(circle at 70% 70%, ${colors[2]}, transparent 55%), radial-gradient(circle at 35% 30%, ${colors[0]}, ${colors[1]})` }} />
               <span className="flex items-center gap-2 font-medium"><Icon className="h-4 w-4" />{id[0].toUpperCase() + id.slice(1)}</span>
               <span className="mt-1 block text-xs text-fg-faint">{description}</span>
             </button>

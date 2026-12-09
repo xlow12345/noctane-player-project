@@ -19,25 +19,22 @@ interface CardProps {
   className?: string;
 }
 
-// content-visibility lets the browser skip layout for off-screen cards in big libraries.
-const CARD_PERF = { contentVisibility: "auto", containIntrinsicSize: "auto 220px" } as const;
-
 export function Card({ route, artworkPath, artworkSrc, kind, title, subtitle, className }: CardProps) {
   const round = kind === "artist";
   return (
-    <div style={CARD_PERF} className="group min-w-0">
+    <div className="media-card group min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_220px]">
         <button
         type="button"
         onClick={() => navigate(route)}
         className={cn(
-          "block w-full rounded-lg p-2 text-left transition-all duration-200 hover:bg-white/5",
+          "media-card-action block w-full rounded-lg p-2 text-left transition-all duration-200 hover:bg-white/5",
           className,
         )}
       >
-        <Artwork path={artworkPath} src={artworkSrc} kind={kind} className="aspect-square w-full" />
-        <div className={`mt-3 truncate font-medium ${round ? "text-center" : ""}`}>{title}</div>
+        <Artwork path={artworkPath} src={artworkSrc} kind={kind} className="media-card-cover aspect-square w-full" />
+        <div className={`media-card-title mt-3 truncate font-medium ${round ? "text-center" : ""}`}>{title}</div>
       </button>
-      <div className={`truncate px-2 text-xs text-fg-dim ${round ? "text-center" : ""}`}>
+      <div className={`media-card-meta truncate px-2 text-xs text-fg-dim ${round ? "text-center" : ""}`}>
         {subtitle}
       </div>
     </div>

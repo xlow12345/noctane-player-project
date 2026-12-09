@@ -5,9 +5,9 @@
       <circle cx="318" cy="226" r="132" fill="#000" />
     </mask>
   </defs>
-  <rect width="512" height="512" rx="120" fill="#1d1b28" />
-  <circle cx="240" cy="272" r="160" fill="#9b87f5" mask="url(#cut)" />
-  <rect x="282" y="191" width="28" height="70" rx="14" fill="#edebf5" />
-  <rect x="326" y="161" width="28" height="130" rx="14" fill="#edebf5" />
-  <rect x="370" y="181" width="28" height="90" rx="14" fill="#edebf5" />
+  <rect width="512" height="512" rx="120" fill="#181818" />
+  <circle cx="240" cy="272" r="160" fill="#c64a3d" mask="url(#cut)" />
+  <rect x="282" y="191" width="28" height="70" rx="14" fill="#f5f5f5" />
+  <rect x="326" y="161" width="28" height="130" rx="14" fill="#f5f5f5" />
+  <rect x="370" y="181" width="28" height="90" rx="14" fill="#f5f5f5" />
 </svg>

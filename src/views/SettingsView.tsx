@@ -15,7 +15,7 @@ import { useCatalogStore } from "@/store/catalogStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { navigate } from "@/store/navigationStore";
 import { useAuthStore } from "@/store/authStore";
-import { useSettingsStore } from "@/store/settingsStore";
+import { selectionAccent, selectionAccents, useSettingsStore } from "@/store/settingsStore";
 import type { ProviderInfo, ProviderState } from "@/types/catalog";
 import { DEFAULT_DISCORD_SETTINGS, type DiscordSettings } from "@/types/catalog";
 import { ArtworkCacheSection } from "@/components/settings/ArtworkCacheSection";
@@ -855,18 +855,17 @@ function GeneralPanel() {
 }
 
 function AppearancePanel() {
-  const accent = useSettingsStore((s) => s.accent);
+  const accent = useSettingsStore((s) => selectionAccent(s.accent).color);
   const density = useSettingsStore((s) => s.density);
   const ambientGlow = useSettingsStore((s) => s.ambientGlow);
   const reduceMotion = useSettingsStore((s) => s.reduceMotion);
   const glassBlur = useSettingsStore((s) => s.glassBlur);
   const glassOpacity = useSettingsStore((s) => s.glassOpacity);
   const set = useSettingsStore((s) => s.setPreference);
-  const colors = ["#A892FF", "#6FA8FF", "#5BC0BE", "#F2B880", "#E5989B"];
   return <GlassPanel strong className="space-y-5 p-5">
-    <section className="rounded-xl bg-elevated p-4"><h3 className="font-semibold">Theme</h3><SettingRow title="Accent colour" detail="Applied throughout the interface."><div className="flex gap-2">{colors.map((color) => <button key={color} type="button" aria-label={`Accent ${color}`} aria-pressed={accent === color} onClick={() => set("accent", color)} className={cn("h-7 w-7 rounded-full", accent === color && "ring-2 ring-fg ring-offset-2 ring-offset-elevated")} style={{ backgroundColor: color }} />)}</div></SettingRow></section>
-    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Interface</h3><SettingRow title="Density" detail="Scales interface text and spacing."><select value={density} onChange={(e) => set("density", e.target.value as "comfortable" | "compact")} className="rounded-lg bg-surface px-3 py-2 text-fg"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></SettingRow><SettingRow title="Interface sounds" detail="Click and navigation sounds">{unavailable("the app has no UI sound effects or audio setting service.")}</SettingRow><SettingRow title="Ambient glow" detail="Show the animated background canvas."><Switch checked={ambientGlow} label="Ambient glow" onChange={(v) => set("ambientGlow", v)} /></SettingRow><SettingRow title="Reduce motion" detail="Stop animated background movement."><Switch checked={reduceMotion} label="Reduce motion" onChange={(v) => set("reduceMotion", v)} /></SettingRow></section>
-    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Glass</h3><SettingRow title="Glass blur" detail={`${glassBlur} px`}><input aria-label="Glass blur" type="range" min="0" max="50" value={glassBlur} onChange={(e) => set("glassBlur", Number(e.target.value))} /></SettingRow><SettingRow title="Glass opacity" detail={`${glassOpacity}%`}><input aria-label="Glass opacity" type="range" min="2" max="30" value={glassOpacity} onChange={(e) => set("glassOpacity", Number(e.target.value))} /></SettingRow></section>
+    <section className="rounded-xl bg-elevated p-4"><h3 className="font-semibold">Theme</h3><SettingRow title="Accent colour" detail="Color for selection markers. Buttons and focus outlines use the shared palette."><div className="flex gap-2">{selectionAccents.map(({ color, label }) => <button key={color} type="button" aria-label={`${label} accent`} title={label} aria-pressed={accent === color} onClick={() => set("accent", color)} className={cn("h-7 w-7 rounded-full", accent === color && "ring-2 ring-fg ring-offset-2 ring-offset-elevated")} style={{ backgroundColor: color }} />)}</div></SettingRow></section>
+    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Interface</h3><SettingRow title="Density" detail="Scales interface text and spacing."><select aria-label="Density" value={density} onChange={(e) => set("density", e.target.value as "comfortable" | "compact")} className="rounded-lg bg-surface px-3 py-2 text-fg"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></SettingRow><SettingRow title="Interface sounds" detail="Click and navigation sounds">{unavailable("the app has no UI sound effects or audio setting service.")}</SettingRow><SettingRow title="Ambient glow" detail="Show the animated background canvas."><Switch checked={ambientGlow} label="Ambient glow" onChange={(v) => set("ambientGlow", v)} /></SettingRow><SettingRow title="Reduce motion" detail="Reduce motion throughout the interface."><Switch checked={reduceMotion} label="Reduce motion" onChange={(v) => set("reduceMotion", v)} /></SettingRow></section>
+    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Dialog effects</h3><SettingRow title="Glass blur" detail={`${glassBlur} px`}><input aria-label="Glass blur" type="range" min="0" max="50" value={glassBlur} onChange={(e) => set("glassBlur", Number(e.target.value))} /></SettingRow><SettingRow title="Glass opacity" detail={`${glassOpacity}%`}><input aria-label="Glass opacity" type="range" min="2" max="30" value={glassOpacity} onChange={(e) => set("glassOpacity", Number(e.target.value))} /></SettingRow></section>
   </GlassPanel>;
 }
 

@@ -339,6 +339,7 @@ pub async fn player_play(
         })?;
         (engine, generation)
     };
+    let admission_us = start.elapsed().as_micros();
     let provider_label = match &request {
         PlayRequest::Catalog { provider, .. } => format!("{:?}", provider),
         PlayRequest::Local { .. } => "local".to_string(),
@@ -359,6 +360,7 @@ pub async fn player_play(
             details: Some(
                 [
                     Some(format!("playback_id={op_id}")),
+                    Some(format!("admission_us={admission_us}")),
                     video_id_detail.clone(),
                     client_to_command_dispatch_ms
                         .map(|ms| format!("client_to_command_dispatch_ms={ms}")),
@@ -454,6 +456,7 @@ pub async fn player_play(
 
         // Time engine.play() phases separately
         let engine_start = Instant::now();
+        let target_prepare_us = engine_start.duration_since(resolve_start).as_micros();
         let result = engine
             .play_reserved(
                 generation,
@@ -482,6 +485,7 @@ pub async fn player_play(
                     [
                         Some(format!("playback_id={op_id}")),
                         video_id_detail,
+                        Some(format!("target_prepare_us={target_prepare_us}")),
                         Some(format!("engine_ms={engine_ms}")),
                         Some(format!(
                             "result={}",

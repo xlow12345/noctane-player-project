@@ -34,7 +34,7 @@ export function RatingStars({ trackId, entityLabel = "track", currentRating, onR
           className={cn(
             "flex h-5 w-5 items-center justify-center rounded transition-colors",
             star <= displayRating
-              ? "text-accent shadow-[0_0_10px_rgba(123,92,255,0.3)]"
+              ? "text-accent"
               : "text-fg-faint hover:text-accent",
           )}
           aria-label={`Rate ${entityLabel} ${star} out of 5`}

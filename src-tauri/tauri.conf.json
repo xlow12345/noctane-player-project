@@ -21,7 +21,7 @@
         "decorations": false,
         "center": true,
         "transparent": false,
-        "backgroundColor": "#24212F"
+        "backgroundColor": "#000000"
       }
     ],
     "security": {

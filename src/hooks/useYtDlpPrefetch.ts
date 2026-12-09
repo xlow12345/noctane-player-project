@@ -1,6 +1,27 @@
-// Row-mount prefetch removed (F1.49): mount-driven prefetch flooded backend with unbounded
-// requests and delayed useful warmups. Use targeted triggers instead:
-// - hover on a track row (CatalogTrackRow -> requestYtDlpPrefetch(..., "background", "hover"))
-// - next 1-2 queue tracks (playerStore.prefetchUpcomingYtmTracks, source "queue_next")
-// - high-priority current track at play start (playerStore.startCurrent, source "high_priority_play")
-export {};
+import { useEffect, useRef } from "react";
+import { scheduleHoverYtDlpPrefetch } from "@/store/playerStore";
+
+export function useYtDlpPrefetch(videoId: string | null) {
+  const hover = useRef<(() => void) | undefined>(undefined);
+  const focus = useRef<(() => void) | undefined>(undefined);
+
+  const cancel = () => {
+    hover.current?.();
+    focus.current?.();
+  };
+  useEffect(() => cancel, [videoId]);
+
+  return {
+    cancel,
+    hover: (pointerType: string) => {
+      if (videoId && pointerType !== "touch") hover.current = scheduleHoverYtDlpPrefetch(videoId);
+    },
+    leave: () => hover.current?.(),
+    focus: (button: HTMLButtonElement) => {
+      if (videoId && button.matches(":focus-visible")) {
+        focus.current = scheduleHoverYtDlpPrefetch(videoId, "focus");
+      }
+    },
+    blur: () => focus.current?.(),
+  };
+}

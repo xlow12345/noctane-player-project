@@ -1,0 +1,190 @@
+.home-page {
+  container-type: inline-size;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-6);
+  overflow-y: auto;
+  padding: 18px var(--workspace-gutter) var(--space-8);
+  scrollbar-color: var(--color-control) transparent;
+  scrollbar-width: thin;
+}
+
+.home-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: var(--space-4);
+  min-height: 42px;
+}
+
+.home-greeting {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-fg);
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3vw, var(--text-display));
+  font-weight: 500;
+  letter-spacing: -.025em;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+
+.home-current {
+  display: flex;
+  min-width: 0;
+  width: min(45%, 324px);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-media);
+}
+
+.home-current-cover { width: 44px; height: 44px; border-radius: var(--radius-control); }
+.home-current-copy { flex: 1; min-width: 0; line-height: 1.25; }
+.home-current-copy h2 { color: var(--color-accent); font-size: .75rem; font-weight: 600; }
+.home-current-title { margin-top: 2px; font-size: .875rem; font-weight: 650; }
+.home-current-artist { display: block; max-width: 100%; margin-top: 2px; font-size: .75rem; color: var(--color-fg-dim); }
+.home-current-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--color-on-action);
+  background: var(--color-action);
+  border: 1px solid var(--color-control);
+  border-radius: 50%;
+  transition: background-color var(--motion-feedback) var(--ease-ui-out);
+}
+.home-current-play:hover { background: var(--color-action-hover); }
+.home-current-play:active { background: var(--color-action-pressed); }
+
+.home-music-shelf { min-width: 0; }
+.home-shelf-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 36px;
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
+}
+.home-shelf-heading h2 {
+  min-width: 0;
+  font-size: var(--text-section-heading);
+  font-weight: 630;
+  letter-spacing: -.022em;
+  line-height: 1.3;
+}
+.home-text-action {
+  flex: none;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  color: var(--color-fg-dim);
+  font-size: var(--text-metadata);
+  font-weight: 550;
+}
+.home-text-action:hover { color: var(--color-fg); }
+
+.home-shelf-items {
+  --shelf-gap: clamp(13px, 1.45vw, 20px);
+  --shelf-columns: 5;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - var(--shelf-columns) * var(--shelf-gap)) / (var(--shelf-columns) + .20));
+  column-gap: var(--shelf-gap);
+  align-items: start;
+  overflow-x: auto;
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  margin-inline: calc(-1 * var(--space-1));
+  scroll-padding-inline: var(--space-1);
+  scrollbar-color: var(--color-control) transparent;
+  scrollbar-width: thin;
+}
+.home-shelf-items > li { min-width: 0; }
+/* WebKit can skip painting a partly visible cover inside the scrolling shelf. */
+.home-music-shelf .media-card { content-visibility: visible; }
+.home-music-shelf .media-card-action { padding: 0; border-radius: var(--radius-media); transition: none; }
+.home-music-shelf .media-card-action:hover { scale: none; background: transparent; }
+.home-music-shelf .media-card-action:is(:hover, :focus-visible) .media-card-title { color: var(--color-accent); }
+.home-music-shelf .media-card-cover {
+  border: 1px solid var(--color-line);
+  box-shadow: none;
+}
+.home-music-shelf .media-card-cover:not(.rounded-full) { border-radius: var(--radius-media); }
+.home-music-shelf .media-card-cover img {
+  transition: transform var(--motion-artwork) var(--ease-ui-out);
+}
+.home-music-shelf .media-card-action:hover:enabled .media-card-cover img { transform: scale(var(--artwork-hover-scale)); }
+.home-music-shelf :is(.media-card-title, .media-card-meta) { padding-inline: 0; }
+.home-music-shelf .media-card-title {
+  display: -webkit-box;
+  min-height: 2.64em;
+  margin-top: var(--space-2);
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.32;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.home-music-shelf .media-card-meta { color: var(--color-fg-dim); font-size: var(--text-metadata); }
+.home-music-shelf .media-card-meta button { max-width: 100%; }
+.home-music-shelf .catalog-track-meta { padding: 0; }
+.home-music-shelf .catalog-track-details { flex-wrap: wrap; }
+.home-music-shelf .catalog-track-details:empty { display: none; }
+.home-music-shelf .catalog-track-overlay {
+  inset: auto var(--space-2) var(--space-2) auto;
+  padding: 0;
+  background: none;
+  opacity: 1;
+  pointer-events: none;
+}
+.home-music-shelf .catalog-track-overlay > span {
+  width: 34px;
+  height: 34px;
+  background-color: var(--color-app);
+  color: var(--color-fg);
+  border: 1px solid var(--color-control);
+  box-shadow: none;
+  transition: background-color var(--motion-feedback), color var(--motion-feedback);
+}
+.home-music-shelf .catalog-track-overlay svg { width: 15px; height: 15px; }
+.home-music-shelf .media-card-action:is(:hover, :focus-visible) .catalog-track-overlay > span {
+  background-color: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.home-skeleton li span {
+  display: block;
+  background: var(--color-elevated);
+  border-radius: var(--radius-media);
+  aspect-ratio: 1;
+}
+.home-skeleton li span + span { width: 65%; height: 12px; margin-top: var(--space-2); }
+
+.home-catalog-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-elevated);
+  color: var(--color-fg-dim);
+  font-size: .875rem;
+}
+.home-catalog-notice p { flex: 1 1 210px; }
+
+@container (max-width: 910px) {
+  .home-shelf-items { --shelf-columns: 4; }
+}

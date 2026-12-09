@@ -129,8 +129,8 @@ export function QueuePanel() {
                   draggable
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors",
-                    globalIndex % 2 === 1 ? "bg-white/5" : "",
-                    "cursor-pointer hover:bg-white/10",
+                    globalIndex % 2 === 1 ? "bg-surface" : "",
+                    "cursor-pointer hover:bg-hover",
                   )}
                 >
                   <Artwork src={track.artworkSrc} kind="track" className="h-8 w-8" />

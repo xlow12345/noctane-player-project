@@ -11,10 +11,10 @@ export function CollaborativePlaylistModal({ open, onClose, playlistName }: Coll
   if (!open) return null;
 
   return (
-    <div className="lovable-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+    <div className="lovable-dialog fixed inset-0 z-50 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="collaboration-title" className="w-full max-w-lg">
       <GlassPanel strong className="relative space-y-4 p-6">
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/10 p-2 hover:bg-white/15">
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-hover p-2 hover:bg-selected">
           <ArrowLeft className="h-5 w-5" />
         </button>
         <Users className="h-8 w-8 text-accent" />

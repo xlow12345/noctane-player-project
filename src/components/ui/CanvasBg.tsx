@@ -1,17 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { cn } from "@/utils/cn";
-import { useSettingsStore } from "@/store/settingsStore";
+import { useEffect, useRef } from "react";
+import { selectionAccent, themeBackgroundColors, useSettingsStore } from "@/store/settingsStore";
 
-/** WebGL fluid background with soft moving color blobs matching the HTML reference.
- *
- * Feature-flagged: passes `disabled` to fall back to a plain background.
- * Falls back gracefully if WebGL or canvas is unavailable.
- */
-export function CanvasBg({ disabled = false, className, brightnessScale = 1 }: { disabled?: boolean; className?: string; brightnessScale?: number }) {
+export function CanvasBg() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [supported, setSupported] = useState(true);
   const mode = useSettingsStore((s) => s.backgroundMode);
-  const colors = useSettingsStore((s) => s.backgroundColors);
+  const colors = useSettingsStore((s) => themeBackgroundColors(s.backgroundColors));
   const speed = useSettingsStore((s) => s.backgroundSpeed);
   const brightness = useSettingsStore((s) => s.backgroundBrightness);
   const ambientGlow = useSettingsStore((s) => s.ambientGlow);
@@ -20,40 +13,30 @@ export function CanvasBg({ disabled = false, className, brightnessScale = 1 }: {
   const hueShift = useSettingsStore((s) => s.hueShift);
   const glassBlur = useSettingsStore((s) => s.glassBlur);
   const glassOpacity = useSettingsStore((s) => s.glassOpacity);
-  const accent = useSettingsStore((s) => s.accent);
+  const accent = useSettingsStore((s) => selectionAccent(s.accent));
   const density = useSettingsStore((s) => s.density);
   const vignette = useSettingsStore((s) => s.vignette);
   const filmGrain = useSettingsStore((s) => s.filmGrain);
+  const showCanvas = ambientGlow && mode !== "plain";
 
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.density = density;
-    root.style.setProperty("--color-accent", accent);
+    root.style.setProperty("--personal-accent", accent.label === "Maple" ? "var(--color-maple)" : accent.color);
     root.style.setProperty("--glass-blur", `${glassBlur}px`);
     root.style.setProperty("--glass-opacity", String(glassOpacity / 100));
-    root.style.setProperty("--ambient-glow", ambientGlow ? "1" : "0");
-    root.style.setProperty("--background-vignette", String(vignette / 100));
-    root.style.setProperty("--background-grain", String(filmGrain / 100));
-  }, [density, accent, glassBlur, glassOpacity, ambientGlow, vignette, filmGrain]);
+  }, [density, accent, glassBlur, glassOpacity]);
 
   useEffect(() => {
-    if (disabled || mode === "plain") {
-      setSupported(false);
-      return;
-    }
-    setSupported(true);
-
     const canvas = canvasRef.current;
-    if (!canvas) {
-      setSupported(false);
-      return;
-    }
+    if (!showCanvas || !canvas) return;
 
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const shouldAnimate = () => !reduceMotion && !motionPreference.matches && mode !== "glow" && speed > 0;
     const gl = canvas.getContext("webgl", { alpha: true, antialias: false });
     if (!gl) {
       // Fall back to canvas 2D if WebGL is unavailable
-      tryDraw2D(canvas);
-      return;
+      return tryDraw2D(canvas, shouldAnimate, motionPreference, colors, speed, brightness);
     }
 
     // Capture gl and canvas in consts for closures
@@ -89,7 +72,7 @@ export function CanvasBg({ disabled = false, className, brightnessScale = 1 }: {
         float b2 = exp(-dot(uv - c2, uv - c2) / 0.24);
         float b3 = exp(-dot(uv - c3, uv - c3) / 0.22);
 
-        vec3 color = vec3(0.04, 0.05, 0.10);
+        vec3 color = vec3(0.0);
         color += u_color1 * b1 * 0.58 * u_brightness;
         color += u_color2 * b2 * 0.48 * u_brightness;
         color += u_color3 * b3 * 0.52 * u_brightness;
@@ -154,59 +137,64 @@ export function CanvasBg({ disabled = false, className, brightnessScale = 1 }: {
       canvasEl.height = rect.height * dpr;
       glCtx.viewport(0, 0, canvasEl.width, canvasEl.height);
     }
-    window.addEventListener("resize", resize);
-    resize();
-
-    let startTime = performance.now();
-    let rafId: number;
+    const startTime = performance.now();
 
     function render(now: number) {
-      const t = (now - startTime) / 1000;
+      const t = shouldAnimate() ? (now - startTime) * speed / 50_000 : 0;
       glCtx.uniform2f(resLoc!, canvasEl.width, canvasEl.height);
-      const motion = reduceMotion ? 0 : speed / 50;
       glCtx.uniform3f(c1Loc!, ...color1);
       glCtx.uniform3f(c2Loc!, ...color2);
       glCtx.uniform3f(c3Loc!, ...color3);
-      glCtx.uniform1f(timeLoc!, reduceMotion || mode === "glow" ? 0 : t * speed / 50);
+      glCtx.uniform1f(timeLoc!, t);
       glCtx.uniform1f(brightnessLoc!, brightness / 50);
       glCtx.drawArrays(glCtx.TRIANGLES, 0, 6);
-      rafId = requestAnimationFrame(render);
     }
-    rafId = requestAnimationFrame(render);
 
+    const stop = drawBackground(canvasEl, resize, render, shouldAnimate, motionPreference);
     return () => {
-      window.removeEventListener("resize", resize);
-      cancelAnimationFrame(rafId);
+      stop();
       glCtx.deleteProgram(program);
       glCtx.deleteBuffer(posBuffer);
     };
-  }, [disabled, mode, colors, speed, brightness, reduceMotion]);
-
-  if (!supported) {
-    return null;
-  }
+  }, [showCanvas, mode, colors, speed, brightness, reduceMotion]);
 
   return (
-    <>
-    <canvas
-      ref={canvasRef}
-      style={{
-        opacity: ambientGlow ? 1 : 0,
-        filter: `saturate(${saturation * 2}%) hue-rotate(${(hueShift - 50) * 3.6}deg) brightness(${brightness * 1.4 * brightnessScale}%)`,
-        transition: "opacity 180ms ease",
-      }}
-      className={cn(
-        "fixed inset-0 z-0 w-full h-full block pointer-events-none",
-        className,
+    <div className="workspace-ambience" aria-hidden="true">
+      {showCanvas && (
+        <canvas
+          ref={canvasRef}
+          style={{ filter: `saturate(${saturation * 2}%) hue-rotate(${(hueShift - 50) * 3.6}deg)` }}
+        />
       )}
-    />
-    {vignette > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0" style={{ background: `radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,${vignette / 100}) 100%)` }} />}
-    {filmGrain > 0 && <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.4'/%3E%3C/svg%3E\")", opacity: filmGrain / 100 }} />}
-    </>
+      {vignette > 0 && <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse at center, transparent 42%, rgb(0 0 0 / ${vignette / 400}) 100%)` }} />}
+      {filmGrain > 0 && <div className="workspace-grain" style={{ opacity: filmGrain / 500 }} />}
+    </div>
   );
 }
 
-function tryDraw2D(canvas: HTMLCanvasElement) {
+function drawBackground(canvas: HTMLCanvasElement, resize: () => void, draw: (now: number) => void, shouldAnimate: () => boolean, preference: MediaQueryList) {
+  let frame = 0;
+  const render = (now: number) => {
+    draw(now);
+    if (shouldAnimate()) frame = requestAnimationFrame(render);
+  };
+  const refresh = () => {
+    cancelAnimationFrame(frame);
+    resize();
+    render(performance.now());
+  };
+  const observer = new ResizeObserver(refresh);
+  if (canvas.parentElement) observer.observe(canvas.parentElement);
+  preference.addEventListener("change", refresh);
+  refresh();
+  return () => {
+    observer.disconnect();
+    preference.removeEventListener("change", refresh);
+    cancelAnimationFrame(frame);
+  };
+}
+
+function tryDraw2D(canvas: HTMLCanvasElement, shouldAnimate: () => boolean, preference: MediaQueryList, colors: string[], speed: number, brightness: number) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
@@ -218,43 +206,29 @@ function tryDraw2D(canvas: HTMLCanvasElement) {
     canvasEl2d.width = rect.width * dpr;
     canvasEl2d.height = rect.height * dpr;
   };
-  window.addEventListener("resize", resize);
-  resize();
-
-  let start = performance.now();
-  let rafId: number;
+  const start = performance.now();
 
   function draw(now: number) {
-    const t = (now - start) / 1000;
+    const t = shouldAnimate() ? (now - start) * speed / 100_000 : 0;
     ctx2d.clearRect(0, 0, canvasEl2d.width, canvasEl2d.height);
 
     const cx = canvasEl2d.width / 2;
     const cy = canvasEl2d.height / 2;
     const radius = Math.min(cx, cy) * 0.6;
 
-    const colors = [
-      [123, 92, 255, 0.15],    // #7B5CFF
-      [200, 109, 215, 0.12],   // #C86DD7
-      [63, 167, 255, 0.10],    // #3FA7FF
-    ];
-
-    colors.forEach(([r, g, b, a], i) => {
+    colors.forEach((color, i) => {
       const angle = t * 0.5 + i * 2;
       const x = cx + Math.cos(angle) * radius * 0.4;
       const y = cy + Math.sin(angle) * radius * 0.4;
       const grad = ctx2d.createRadialGradient(x, y, 0, x, y, radius);
-      grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+      grad.addColorStop(0, color);
+      ctx2d.globalAlpha = brightness / 100;
       grad.addColorStop(1, "rgba(0,0,0,0)");
       ctx2d.fillStyle = grad;
       ctx2d.fillRect(0, 0, canvasEl2d.width, canvasEl2d.height);
     });
 
-    rafId = requestAnimationFrame(draw);
   }
-  rafId = requestAnimationFrame(draw);
 
-  return () => {
-    window.removeEventListener("resize", resize);
-    cancelAnimationFrame(rafId);
-  };
+  return drawBackground(canvas, resize, draw, shouldAnimate, preference);
 }

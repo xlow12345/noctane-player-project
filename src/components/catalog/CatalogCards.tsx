@@ -2,9 +2,9 @@
 import { Card } from "@/components/library/Cards";
 import { Artwork } from "@/components/ui/Artwork";
 import { EntityLink } from "@/components/library/EntityLink";
-import { fromCatalog, playSingleTrack } from "@/playback/sources";
+import { playSingleTrack } from "@/playback/sources";
 import { navigate } from "@/store/navigationStore";
-import { scheduleHoverYtDlpPrefetch } from "@/store/playerStore";
+import { useYtDlpPrefetch } from "@/hooks/useYtDlpPrefetch";
 import type { CatalogAlbum, CatalogArtist, CatalogTrack, Genre } from "@/types/catalog";
 import { formatDuration, pluralize, releaseYear } from "@/utils/format";
 import { AvailabilityBadge } from "./badges";
@@ -136,40 +136,45 @@ function TrackArtistCredit({ track }: { track: CatalogTrack }) {
 
 /** A track as a card (used in shelves). Clicking the artwork plays it in a fresh queue. */
 export function CatalogTrackCard({ track }: { track: CatalogTrack }) {
-  const playable = fromCatalog(track) !== null;
-  const ytVideoId = track.provider === "youtubemusic" ? track.providerId : null;
-  const prefetchOnHover = () => {
-    if (ytVideoId) scheduleHoverYtDlpPrefetch(ytVideoId);
-  };
+  const playable = track.playback.kind === "full";
+  const prefetch = useYtDlpPrefetch(playable && track.provider === "youtubemusic" ? track.providerId : null);
 
   return (
-    <div className="group min-w-0" onPointerEnter={prefetchOnHover}>
+    <div className="catalog-track-card group min-w-0" onPointerEnter={(event) => prefetch.hover(event.pointerType)} onPointerLeave={prefetch.leave}>
       <button
         type="button"
         disabled={!playable}
-        onClick={() => playSingleTrack(track)}
+        onClick={() => {
+          prefetch.cancel();
+          playSingleTrack(track);
+        }}
+        onFocus={(event) => prefetch.focus(event.currentTarget)}
+        onBlur={prefetch.blur}
+        aria-label={playable ? `Play ${track.title}` : undefined}
         title={playable ? `Play ${track.title}` : (track.playback.reason ?? "Unavailable")}
-        className="relative block w-full rounded-xl p-3 text-left transition-all duration-200 hover:bg-white/5 disabled:cursor-not-allowed"
+        className="media-card-action relative block w-full rounded-xl px-3 pt-3 text-left transition-all duration-200 hover:bg-white/5 disabled:cursor-not-allowed"
       >
         <div className="relative aspect-square">
-          <Artwork src={track.artworkUrl} kind="track" className="h-full w-full rounded-lg shadow-lg" />
+          <Artwork src={track.artworkUrl} kind="track" className="media-card-cover h-full w-full rounded-lg shadow-lg" />
           {playable && (
-            <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
+            <span aria-hidden="true" className="catalog-track-overlay absolute inset-0 flex items-center justify-center rounded-xl bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
               <span className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-surface shadow-lg hover:bg-accent-strong">
                 <Play className="ml-0.5 h-5 w-5 fill-current" />
               </span>
             </span>
           )}
         </div>
-        <div className="mt-3 truncate font-bold text-fg">{track.title}</div>
-        <div className="mt-1 flex items-center gap-2 px-1 text-xs text-fg-dim">
+        <div className="media-card-title mt-3 truncate font-bold text-fg">{track.title}</div>
+      </button>
+      <div className="catalog-track-meta px-4 pb-3">
+        <div className="media-card-meta mt-1 flex min-w-0 items-center gap-2 text-xs text-fg-dim">
           <TrackArtistCredit track={track} />
         </div>
-        <div className="mt-1 flex items-center gap-2 px-1">
+        <div className="catalog-track-details mt-1 flex items-center gap-2">
           <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />
           {track.durationMs > 0 && <span className="text-xs tabular-nums text-fg-faint">{formatDuration(track.durationMs)}</span>}
         </div>
-      </button>
+      </div>
     </div>
   );
 }

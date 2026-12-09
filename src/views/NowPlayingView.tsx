@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListMusic, Mic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X, Share2, Heart } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { Artwork } from "@/components/ui/Artwork";
 import { EntityLink } from "@/components/library/EntityLink";
 import { SoundcloudAttribution } from "@/components/catalog/badges";
@@ -34,8 +35,8 @@ function ControlButton({
       className={cn(
         "flex h-12 w-12 items-center justify-center rounded-full transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-40",
         active
-          ? "bg-accent text-accent-strong shadow-[0_0_30px_rgba(123,92,255,0.35)]"
-          : "bg-white/10 text-fg-dim hover:bg-white/15 hover:text-fg",
+          ? "bg-accent text-accent-strong"
+          : "bg-hover text-fg-dim hover:bg-selected hover:text-fg",
       )}
     >
       {children}
@@ -58,6 +59,8 @@ function Visualizer({ active, className }: { active: boolean; className?: string
     const ctx = el.getContext("2d");
     if (!ctx) return;
 
+    const barColor = getComputedStyle(el).getPropertyValue("--color-fg-dim").trim();
+
     const draw = () => {
       const rect = el.getBoundingClientRect();
       el.width = rect.width * window.devicePixelRatio;
@@ -65,6 +68,7 @@ function Visualizer({ active, className }: { active: boolean; className?: string
       ctx.save();
       ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
       ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.fillStyle = barColor;
 
       const count = bars.current.length;
       const barW = rect.width / count;
@@ -75,10 +79,6 @@ function Visualizer({ active, className }: { active: boolean; className?: string
         const base = Math.sin(phase + i * 0.5) * 0.5 + 0.5;
         const height = base * rect.height * 0.6;
         const x = i * barW + barW * 0.2;
-        const grad = ctx.createLinearGradient(0, rect.height, 0, rect.height - height);
-        grad.addColorStop(0, "#7B5CFF");
-        grad.addColorStop(1, "#C86DD7");
-        ctx.fillStyle = grad;
         ctx.fillRect(x, rect.height - height, barW * 0.6, height);
       }
       ctx.restore();
@@ -105,7 +105,7 @@ function VolumeControl() {
         type="button"
         onClick={toggleMute}
         aria-label={muted ? "Unmute" : "Mute"}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/15 transition-colors"
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-hover hover:bg-selected transition-colors"
       >
         <Icon className="h-4 w-4" />
       </button>
@@ -129,7 +129,7 @@ function QueueSlideout({ open, onClose }: { open: boolean; onClose: () => void }
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
+        className="fixed inset-0 z-40 bg-scrim"
         onClick={onClose}
       />
       <div className="lovable-queue-slideout fixed top-0 right-0 h-full w-[420px] z-50 bg-surface border-l border-line flex flex-col shadow-2xl glass-panel">
@@ -149,8 +149,38 @@ function QueueSlideout({ open, onClose }: { open: boolean; onClose: () => void }
   );
 }
 
+function EmptyNowPlaying({ onClose }: { onClose?: () => void }) {
+  const panel = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = panel.current;
+    const opener = document.activeElement;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={panel}
+      className="empty-now-playing"
+      aria-labelledby="empty-now-playing-heading"
+      aria-describedby="empty-now-playing-copy"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose?.();
+      }}
+    >
+      <h2 id="empty-now-playing-heading" className="text-section-heading font-semibold">Nothing playing</h2>
+      <p id="empty-now-playing-copy" className="mt-2 text-sm text-fg-dim">Play a track to see it here.</p>
+      <Button className="mt-6" onClick={onClose}>Close</Button>
+    </dialog>
+  );
+}
+
 export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; onClose?: () => void }) {
-  if (!isOpen) return null;
   const track = usePlayerStore(currentTrack);
   const status = usePlayerStore((s) => s.status);
   const error = usePlayerStore((s) => s.error);
@@ -185,20 +215,11 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
     [setVolume],
   );
 
-  if (!track) {
-    return (
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[20px] flex flex-col items-center justify-center text-fg-faint">
-        <div className="text-center">
-          <MusicPlaceholder className="h-16 w-16 text-fg-dim mb-4" />
-          <div className="text-xl font-bold text-fg">Nothing playing</div>
-          <p className="mt-2 text-sm text-fg-dim">Start playing a track to open Now Playing.</p>
-        </div>
-      </div>
-    );
-  }
+  if (!isOpen) return null;
+  if (!track) return <EmptyNowPlaying onClose={onClose} />;
 
   return (
-    <div className="lovable-now-playing fixed inset-0 z-50 bg-black/90 backdrop-blur-[24px] flex flex-col overflow-hidden">
+    <div className="lovable-now-playing fixed inset-0 z-50 bg-app flex flex-col overflow-hidden">
       {/* Background artwork blur */}
       {track.artworkSrc && (
         <div className="absolute inset-0 -z-10 blur-[100px] opacity-70">
@@ -212,21 +233,21 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
           type="button"
           onClick={() => onClose?.()}
           aria-label="Close"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-fg hover:bg-white/15 hover:text-fg transition-all duration-200"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-hover text-fg hover:bg-selected hover:text-fg transition-all duration-200"
         >
           <X className="h-5 w-5" />
         </button>
         <div className="flex items-center gap-3 text-sm text-fg-dim">
           <button
             type="button"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-fg-dim hover:bg-white/15 hover:text-fg transition-all"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-hover text-fg-dim hover:bg-selected hover:text-fg transition-all"
             aria-label="Share"
           >
             <Share2 className="h-5 w-5" />
           </button>
           <button
             type="button"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-fg-dim hover:bg-white/15 hover:text-fg transition-all"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-hover text-fg-dim hover:bg-selected hover:text-fg transition-all"
             aria-label="Lyrics"
           >
             <Mic className="h-5 w-5" />
@@ -236,7 +257,7 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
           type="button"
           onClick={() => setQueueOpen(true)}
           aria-label="Queue"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-fg-dim hover:bg-white/15 hover:text-fg transition-all"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-hover text-fg-dim hover:bg-selected hover:text-fg transition-all"
         >
           <ListMusic className="h-5 w-5" />
         </button>
@@ -258,7 +279,7 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
                 aria-label={playing ? "Pause" : "Play"}
                 onClick={toggle}
                 disabled={!track}
-                className="absolute -bottom-3 -right-3 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-strong shadow-[0_0_40px_rgba(123,92,255,0.4)] hover:bg-accent-strong transition-all"
+                className="absolute -bottom-3 -right-3 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-strong hover:bg-accent-strong transition-all"
               >
                 {String(status) === "loading" ? (
                   <span className="h-6 w-6 animate-spin rounded-full border-2 border-surface border-t-transparent" />
@@ -286,7 +307,7 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
           </div>
 
           {/* Mode tabs */}
-          <div className="flex gap-1 rounded-xl bg-white/5 border border-white/10 px-1">
+          <div className="flex gap-1 rounded-xl bg-surface border border-line px-1">
             {[
               { id: "lyrics" as const, label: "Lyrics" },
               { id: "queue" as const, label: "Queue" },
@@ -299,8 +320,8 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
                 className={cn(
                   "flex h-9 items-center justify-center rounded-lg px-3 text-sm transition-all",
                   tab === t.id
-                    ? "bg-accent text-accent-strong shadow-[0_0_20px_rgba(123,92,255,0.25)]"
-                    : "text-fg-dim hover:bg-white/10 hover:text-fg",
+                    ? "bg-accent text-accent-strong"
+                    : "text-fg-dim hover:bg-hover hover:text-fg",
                 )}
               >
                 {t.label}
@@ -326,7 +347,7 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
                   {queue.slice(index + 1).map((t, i) => (
                     <div
                       key={t.id}
-                      className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-white/5 cursor-pointer transition-colors"
+                      className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-hover cursor-pointer transition-colors"
                       onClick={() => {
                         usePlayerStore.getState().playQueue(queue, index + 1 + i);
                       }}
@@ -389,7 +410,7 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
               "flex h-18 w-18 items-center justify-center rounded-full transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-40",
               playing
                 ? "bg-fg text-surface shadow-lg"
-                : "bg-accent text-accent-strong shadow-[0_0_40px_rgba(123,92,255,0.4)]",
+                : "bg-accent text-accent-strong",
             )}
           >
             {String(status) === "loading" ? (
@@ -417,16 +438,6 @@ export function NowPlayingView({ isOpen = true, onClose }: { isOpen?: boolean; o
       </div>
 
       {QueueSlideout({ open: queueOpen, onClose: () => setQueueOpen(false) })}
-    </div>
-  );
-}
-
-function MusicPlaceholder({ className }: { className?: string }) {
-  return (
-    <div className="flex items-center justify-center h-16 w-16 rounded-full bg-white/5">
-      <svg className="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 3a9 9 0 0 0 9 9v9a9 9 0 0 0-9 9M12 3a9 9 0 0 1-9 9v9a9 9 0 0 1 9-9M12 3v9M12 21v-9M8 13h8" />
-      </svg>
     </div>
   );
 }

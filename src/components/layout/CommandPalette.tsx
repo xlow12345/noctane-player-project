@@ -129,18 +129,19 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-black/60 px-4 pt-[110px] backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-start justify-center bg-scrim px-4 pt-[min(110px,12vh)]"
       onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}
     >
       <div role="dialog" aria-modal="true" aria-label="Jump to" className="w-full max-w-[580px]">
         <GlassPanel strong
-          className="rounded-[22px] p-3"
+          className="rounded-dialog bg-elevated p-3 shadow-dialog"
         >
         <label className="relative block">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
           <input
             ref={inputRef}
             role="combobox"
+            aria-label="Find a page or action"
             aria-expanded="true"
             aria-controls="noctane-command-results"
             aria-activedescendant={items[selected] ? `noctane-command-${selected}` : undefined}
@@ -150,10 +151,10 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
               setSelected(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Jump to a page, album, artist or track…"
+            placeholder="Find a page or action…"
             autoComplete="off"
             spellCheck={false}
-            className="h-12 w-full rounded-[14px] border border-line bg-white/5 pl-11 pr-4 text-[15px] text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+            className="h-12 w-full rounded-control border border-control bg-app pl-11 pr-4 text-[15px] text-fg"
             style={{ userSelect: "text" }}
           />
         </label>
@@ -173,8 +174,8 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
                   item.action();
                 }}
                 className={cn(
-                  "flex h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm text-fg-dim transition-colors",
-                  index === selected ? "bg-accent/20 text-fg" : "hover:bg-white/5 hover:text-fg",
+                  "flex h-11 w-full items-center gap-3 rounded-control px-3 text-left text-sm text-fg-dim transition-colors duration-(--motion-feedback)",
+                  index === selected ? "bg-selected text-fg" : "hover:bg-hover hover:text-fg",
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>

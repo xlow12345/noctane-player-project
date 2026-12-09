@@ -26,11 +26,6 @@ vi.mock('@/services/perfApi', () => ({
   perfLogEvent: vi.fn(),
 }));
 
-// Mock useYtDlpPrefetch
-vi.mock('@/hooks/useYtDlpPrefetch', () => ({
-  useYtDlpPrefetch: vi.fn(() => {}),
-}));
-
 // Mock perfApi used by youtubemusic parser
 vi.mock('@/services/perfApi', () => ({
   artworkLogWrite: vi.fn(),
@@ -82,11 +77,6 @@ vi.mock('@/playback/recommendations', async () => {
 vi.mock('@/services/perfApi', () => ({
   artworkLogWrite: vi.fn(),
   perfLogEvent: vi.fn(),
-}));
-
-// Mock useYtDlpPrefetch
-vi.mock('@/hooks/useYtDlpPrefetch', () => ({
-  useYtDlpPrefetch: vi.fn(() => {}),
 }));
 
 // Mock perfApi used by youtubemusic parser

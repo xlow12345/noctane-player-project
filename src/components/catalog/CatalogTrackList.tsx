@@ -5,6 +5,7 @@ import type { CatalogTrack } from "@/types/catalog";
 import { CatalogTrackRow, catalogGrid, type CatalogColumns } from "./CatalogTrackRow";
 
 const ROW_HEIGHT = 56;
+const ROW_OFFSET = 40; // h-9 header plus pt-1 above the rows
 const OVERSCAN = 8;
 
 interface Props {
@@ -41,19 +42,18 @@ export function CatalogTrackList({ tracks, columns = { artist: true, album: true
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const end = Math.min(tracks.length, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN);
   const visible = tracks.slice(start, end);
-  const visiblePrefetchKey = visible
-    .filter((t) => t.provider === "youtubemusic")
-    .map((t) => t.providerId)
-    .join("|");
+  // Overscan mounts rows to keep scrolling smooth. Only predict from the actual viewport.
+  const firstInView = Math.max(0, Math.ceil((scrollTop - ROW_OFFSET - ROW_HEIGHT / 2) / ROW_HEIGHT));
+  const lastInView = Math.floor((scrollTop + viewport - ROW_OFFSET - ROW_HEIGHT / 2) / ROW_HEIGHT);
+  const visiblePrefetchKey = viewport >= ROW_HEIGHT / 2
+    ? tracks.slice(firstInView, lastInView + 1).find((track) =>
+        track.provider === "youtubemusic" && track.playback.kind === "full",
+      )?.providerId
+    : undefined;
 
   // Proactively warm a bounded set of visible YTM tracks (no hover). Short settle debounce, not hover dwell.
   useEffect(() => {
-    const ids = visiblePrefetchKey ? visiblePrefetchKey.split("|") : [];
-    if (ids.length === 0) {
-      prefetchVisibleYtDlpTracks([]);
-      return;
-    }
-    prefetchVisibleYtDlpTracks(ids);
+    return prefetchVisibleYtDlpTracks(visiblePrefetchKey ? [visiblePrefetchKey] : []);
   }, [visiblePrefetchKey]);
 
   return (
