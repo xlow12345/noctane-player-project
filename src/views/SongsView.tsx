@@ -53,12 +53,15 @@ function SongsContent() {
   }
 
   return (
-    <>
-      <p className="px-8 pb-2 text-xs text-fg-faint">
-        {pluralize(sorted.length, "song")}
-        {query && sorted.length >= SEARCH_LIMIT ? ` (showing the first ${SEARCH_LIMIT})` : ""}
-      </p>
-      <VirtualTrackList tracks={sorted} sort={sort} onSort={toggleSort} />
-    </>
+    <div className="browse-page browse-tracks">
+      <header className="browse-heading">
+        <h1 className="app-page-heading">Songs</h1>
+        <p>
+          {pluralize(sorted.length, "song")}
+          {query && sorted.length >= SEARCH_LIMIT ? ` (showing the first ${SEARCH_LIMIT})` : ""}
+        </p>
+      </header>
+      <VirtualTrackList tracks={sorted} sort={sort} onSort={toggleSort} presentation="music" label="Library songs" />
+    </div>
   );
 }

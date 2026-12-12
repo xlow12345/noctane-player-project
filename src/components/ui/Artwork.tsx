@@ -33,8 +33,9 @@ interface ArtworkState {
 export function Artwork({ path, src: urlProp, kind, className }: Props) {
   const Icon = PLACEHOLDER_ICONS[kind];
 
-  const localDisplayUrl = path ? assetUrl(path) : null;
-  const remoteSource = (urlProp != null && /^https?:\/\//i.test(urlProp)) ? urlProp : null;
+  const assetSource = urlProp && /^(?:asset:\/\/localhost\/|https?:\/\/asset\.localhost\/)/i.test(urlProp) ? urlProp : null;
+  const localDisplayUrl = path ? assetUrl(path) : assetSource;
+  const remoteSource = urlProp && !assetSource && /^https?:\/\//i.test(urlProp) ? urlProp : null;
 
   const initialDisplayUrl = localDisplayUrl ?? remoteSource;
 
@@ -172,10 +173,11 @@ export function Artwork({ path, src: urlProp, kind, className }: Props) {
   const showImage = state.loaded && !state.failed;
 
   return (
-    <div className={cn("flex shrink-0 items-center justify-center overflow-hidden bg-elevated text-fg-faint", kind === "artist" ? "rounded-full" : "rounded-md", className)}>
+    <div className={cn("flex shrink-0 items-center justify-center overflow-hidden bg-elevated text-fg-faint", kind === "artist" ? "rounded-full" : "rounded-media", className)}>
       {showImage ? (
         <img
           ref={imgRef}
+          key={resolvedSource}
           src={resolvedSource ?? undefined}
           alt=""
           decoding="async"
@@ -188,12 +190,12 @@ export function Artwork({ path, src: urlProp, kind, className }: Props) {
             const el = e.currentTarget;
             artworkLogWrite(`artwork.img_onerror`, `url=${el.src} currentSrc=${el.currentSrc} naturalWidth=${el.naturalWidth} naturalHeight=${el.naturalHeight}`);
           }}
-          className="h-full w-full object-cover"
+          className="artwork-image h-full w-full object-cover"
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center">
           {state.loading ? (
-            <div className="h-2/5 w-2/5 animate-pulse rounded-full bg-white/20" />
+            <div className="h-2/5 w-2/5 rounded-full bg-hover" />
           ) : (
             <Icon className="h-2/5 w-2/5" strokeWidth={1.5} />
           )}

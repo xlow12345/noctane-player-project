@@ -1,0 +1,142 @@
+.collection-page {
+  container: collection-page / inline-size;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.collection-chrome {
+  display: grid;
+  flex: none;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--workspace-gutter) 0;
+}
+.collection-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.collection-heading h1 {
+  color: var(--color-fg);
+  font: 500 var(--text-display)/1.12 var(--font-display);
+  letter-spacing: -.025em;
+}
+.collection-count { color: var(--color-fg-dim); font-size: var(--text-metadata); font-variant-numeric: tabular-nums; }
+.collection-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-line);
+}
+.collection-switcher button, .collection-layout button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-fg-dim);
+  font-size: .875rem;
+  transition: background-color var(--motion-feedback) var(--ease-ui-out), color var(--motion-feedback) var(--ease-ui-out);
+}
+.collection-switcher button { padding-inline: var(--space-3); }
+.collection-switcher button span { color: var(--color-fg-dim); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.collection-switcher button:is(:hover, :focus-visible), .collection-layout button:is(:hover, :focus-visible) { background: var(--color-hover); color: var(--color-fg); }
+.collection-switcher button[aria-pressed="true"], .collection-layout button[aria-pressed="true"] { border-color: var(--color-line); background: var(--color-elevated); color: var(--color-fg); }
+.collection-switcher button[aria-pressed="true"] svg, .collection-layout button[aria-pressed="true"] svg { color: var(--color-accent); }
+.collection-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.collection-filter {
+  display: flex;
+  width: min(100%, 22rem);
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-fg-dim);
+}
+.collection-filter svg { flex: none; }
+.collection-filter input { min-width: 0; min-height: 40px; flex: 1; outline: none; color: var(--color-fg); font-size: .875rem; }
+.collection-filter:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.collection-layout { display: flex; flex: none; gap: var(--space-1); }
+.collection-layout button { width: 40px; }
+.collection-page-scroll { padding-top: var(--space-3); }
+.collection-grid { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 192px)); }
+.collection-artist-grid .media-card-cover { border-radius: 50%; }
+.collection-section > .music-section-heading { margin-bottom: var(--space-3); }
+
+.collection-playlists { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(268px, 100%), 1fr)); gap: var(--space-3); }
+.collection-album-list { display: grid; max-width: 46rem; gap: var(--space-2); }
+.collection-album-list .media-card, .collection-playlists .media-card {
+  position: relative;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-media);
+  background: var(--color-surface);
+  content-visibility: visible;
+}
+.collection-album-list .media-card-action, .collection-playlists .media-card-action {
+  display: grid;
+  min-height: 82px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  transition: background-color var(--motion-feedback) var(--ease-ui-out);
+}
+.collection-album-list .media-card-action:is(:hover, :focus-visible), .collection-playlists .media-card-action:is(:hover, :focus-visible) { background: var(--color-hover); }
+.collection-album-list .media-card-action:active, .collection-playlists .media-card-action:active { background: var(--color-selected); }
+.collection-album-list .media-card-cover, .collection-playlists .media-card-cover { border-radius: var(--radius-control); }
+.collection-card-copy { display: grid; min-width: 0; gap: var(--space-1); }
+.collection-card-copy .media-card-title { color: var(--color-fg); font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
+.collection-card-copy .media-card-meta { color: var(--color-fg-dim); font-size: var(--text-metadata); }
+
+.collection-standalone > .collection-filter { align-self: start; }
+.collection-track-section {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: var(--space-3) var(--workspace-gutter) var(--space-2);
+}
+.collection-track-section .music-section-heading { flex: none; gap: var(--space-3); padding-bottom: var(--space-2); }
+.collection-track-section .collection-filter { width: min(100%, 17rem); }
+.collection-virtual-list { min-height: 0; padding-inline: 0; scrollbar-width: thin; }
+:is(.collection-page, .collection-standalone) .music-track-row [aria-label="Liked"] { fill: var(--color-maple); color: var(--color-maple); }
+.collection-liked { container: music-page / inline-size; }
+.liked-cover {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-panel);
+  background: var(--color-elevated);
+  color: var(--color-maple);
+}
+.liked-cover svg { width: 42%; height: auto; fill: currentColor; stroke-width: 1.25; }
+.playlist-collage {
+  display: grid;
+  overflow: hidden;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  border-radius: var(--radius-media);
+  background: var(--color-app);
+}
+.playlist-collage[data-covers="2"] { grid-template-rows: minmax(0, 1fr); }
+.playlist-collage[data-covers="3"] > :first-child { grid-row: span 2; }
+.playlist-collage .playlist-collage-tile { min-width: 0; min-height: 0; border-radius: 0; }
+
+@container music-page (width < 900px) {
+  .collection-grid { grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); }
+}
+
+@container collection-page (width < 900px) {
+  .collection-chrome { gap: var(--space-3); padding-top: var(--space-4); }
+}

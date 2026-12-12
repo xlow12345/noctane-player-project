@@ -15,7 +15,7 @@ interface Props {
 
 /** The page body while an online search is active: loading, error, empty and results. */
 export function SearchBody({ noun, hasResults, children }: Props) {
-  const { query, data, stale, loading, error, reload } = useOnlineSearch();
+  const { query, data, stale, error, reload } = useOnlineSearch();
 
   if (error && !data) return <ErrorNotice title="Search failed" message={error} onRetry={reload} />;
   if (!data) {
@@ -35,7 +35,7 @@ export function SearchBody({ noun, hasResults, children }: Props) {
     );
   }
   return (
-    <PageScroll className={loading ? "opacity-70 transition-opacity" : undefined}>
+    <PageScroll className="music-page">
       <CatalogNotice stale={stale} providers={data.providers} onRetry={reload} />
       {children(data)}
     </PageScroll>

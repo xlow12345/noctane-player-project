@@ -7,7 +7,7 @@ import { usePlayerStore } from "@/store/playerStore";
  * Play / Shuffle for a list of tracks (album, artist, playlist). Disabled, with an
  * explanation, when nothing in the list can be played.
  */
-export function PlaybackActions({ tracks, emptyReason }: { tracks: PlayerTrack[]; emptyReason?: string }) {
+export function PlaybackActions({ tracks, emptyReason, onShuffle }: { tracks: PlayerTrack[]; emptyReason?: string; onShuffle?: () => void }) {
   const { playQueue } = usePlayerStore.getState();
   const disabled = tracks.length === 0;
   return (
@@ -16,7 +16,7 @@ export function PlaybackActions({ tracks, emptyReason }: { tracks: PlayerTrack[]
         <Play className="h-4 w-4 fill-current" />
         Play
       </Button>
-      <Button disabled={disabled} onClick={() => playQueue(tracks, 0, { shuffle: true })}>
+      <Button disabled={disabled} onClick={onShuffle ?? (() => playQueue(tracks, 0, { shuffle: true }))}>
         <Shuffle className="h-4 w-4" />
         Shuffle
       </Button>

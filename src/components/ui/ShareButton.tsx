@@ -19,6 +19,7 @@ export function ShareButton({ kind, id, title, sub, artworkUrl, className }: Sha
     <div className="relative">
       <button
         type="button"
+        aria-haspopup="dialog"
         onClick={() => setOpen(true)}
         className={cn(
           "flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-fg-dim hover:bg-white/15 hover:text-fg transition-colors",

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { selectionAccent, themeBackgroundColors, useSettingsStore } from "@/store/settingsStore";
 
-export function CanvasBg() {
+export function CanvasBg({ paused = false }: { paused?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mode = useSettingsStore((s) => s.backgroundMode);
   const colors = useSettingsStore((s) => themeBackgroundColors(s.backgroundColors));
@@ -17,7 +17,7 @@ export function CanvasBg() {
   const density = useSettingsStore((s) => s.density);
   const vignette = useSettingsStore((s) => s.vignette);
   const filmGrain = useSettingsStore((s) => s.filmGrain);
-  const showCanvas = ambientGlow && mode !== "plain";
+  const showCanvas = ambientGlow && mode !== "plain" && !paused;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -32,7 +32,7 @@ export function CanvasBg() {
     if (!showCanvas || !canvas) return;
 
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const shouldAnimate = () => !reduceMotion && !motionPreference.matches && mode !== "glow" && speed > 0;
+    const shouldAnimate = () => !document.hidden && !reduceMotion && !motionPreference.matches && mode !== "glow" && speed > 0;
     const gl = canvas.getContext("webgl", { alpha: true, antialias: false });
     if (!gl) {
       // Fall back to canvas 2D if WebGL is unavailable
@@ -186,10 +186,12 @@ function drawBackground(canvas: HTMLCanvasElement, resize: () => void, draw: (no
   const observer = new ResizeObserver(refresh);
   if (canvas.parentElement) observer.observe(canvas.parentElement);
   preference.addEventListener("change", refresh);
+  document.addEventListener("visibilitychange", refresh);
   refresh();
   return () => {
     observer.disconnect();
     preference.removeEventListener("change", refresh);
+    document.removeEventListener("visibilitychange", refresh);
     cancelAnimationFrame(frame);
   };
 }

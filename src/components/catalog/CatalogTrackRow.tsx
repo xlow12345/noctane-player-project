@@ -1,6 +1,7 @@
 import { memo } from "react";
-import { Play } from "lucide-react";
+import { AudioLines, Play } from "lucide-react";
 import { Artwork } from "@/components/ui/Artwork";
+import { musicTrackGrid } from "@/components/ui/musicTrackGrid";
 import { EntityLink } from "@/components/library/EntityLink";
 import { UNKNOWN_ARTIST } from "@/library/search";
 import { fromCatalog, playSingleTrack } from "@/playback/sources";
@@ -84,9 +85,11 @@ interface Props {
   track: CatalogTrack;
   columns: CatalogColumns;
   indexLabel?: string;
+  presentation?: "music";
+  showDuration?: boolean;
 }
 
-export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, indexLabel }: Props) {
+export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, indexLabel, presentation, showDuration = true }: Props) {
   // DIAGNOSTICS: log the complete track object received from Tauri
   artworkLogWrite(`frontend.track`, JSON.stringify({
     key: track.key,
@@ -111,49 +114,56 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
   const rating = useRatingStore((s) => s.getRating("track", track.key));
   const setRating = useRatingStore((s) => s.setRating);
 
+  const availability = <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />;
+
   return (
     <div
       role="row"
+      aria-current={presentation && playing ? "true" : undefined}
       onDoubleClick={play}
       onPointerEnter={(event) => prefetch.hover(event.pointerType)}
       onPointerLeave={prefetch.leave}
-      style={{ gridTemplateColumns: catalogGrid(columns) }}
+      style={{ gridTemplateColumns: presentation ? musicTrackGrid(columns, false, showDuration) : catalogGrid(columns) }}
       className={cn(
         "group grid h-14 items-center gap-4 rounded-md px-3 text-fg-dim transition-colors hover:bg-white/5",
         playing && "bg-elevated",
+        presentation && "music-track-row",
       )}
     >
       {columns.index && <span className="text-right text-sm tabular-nums text-fg-faint">{indexLabel}</span>}
 
-      <div className={cn("flex min-w-0 items-center gap-3", !playable && "opacity-60")}>
+      <div className={cn("flex min-w-0 items-center gap-3", !playable && !presentation && "opacity-60")}>
         <button
           type="button"
           onClick={play}
+          onDoubleClick={presentation ? (event) => event.stopPropagation() : undefined}
           onFocus={(event) => prefetch.focus(event.currentTarget)}
           onBlur={prefetch.blur}
           disabled={!playable}
           aria-label={playable ? `Play ${track.title}` : `${track.title} can't be played`}
-          className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md"
+          className={cn("relative h-10 w-10 shrink-0 overflow-hidden rounded-md", presentation && "music-track-play")}
+          title={presentation ? playable ? `Play ${track.title}` : (track.playback.reason ?? "Unavailable") : undefined}
         >
           <Artwork src={track.artworkUrl} kind="track" className="h-10 w-10" />
           {playable && (
-            <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100">
-              <Play className="h-4 w-4 fill-white text-white" />
+            <span className="music-track-overlay absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true">
+              {presentation && playing ? <AudioLines size={17} /> : <Play className="h-4 w-4 fill-white text-white" />}
             </span>
           )}
         </button>
         <div className="min-w-0">
-          <div className={cn("truncate font-medium", playing ? "text-accent" : "text-fg")}>
-            {track.title}
+          <div title={presentation ? track.title : undefined} className={cn("truncate font-medium", playing ? "text-accent" : "text-fg", presentation && "music-track-title")}>
+            <span>{track.title}</span>
             {track.explicit && (
               <span className="ml-2 rounded bg-white/10 px-1 text-[10px] font-semibold text-fg-dim" title="Explicit">
                 E
               </span>
             )}
           </div>
-          {!columns.artist && (
-            <div className="block max-w-full text-xs">
-              <ArtistCredit track={track} className="max-w-full" />
+          {(!columns.artist || presentation && !playable) && (
+            <div className={cn("max-w-full text-xs", presentation && "music-track-meta")}>
+              {!columns.artist && <ArtistCredit track={track} className="max-w-full" />}
+              {presentation && availability}
             </div>
           )}
         </div>
@@ -164,16 +174,18 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
           <ArtistCredit track={track} />
         </div>
       )}
-      {columns.album && track.albumTitle && (
+      {columns.album && (track.albumTitle || presentation) && (
         <div className="flex min-w-0">
-          <EntityLink route={albumRoute(track)}>{track.albumTitle}</EntityLink>
+          {track.albumTitle && <EntityLink route={albumRoute(track)}>{track.albumTitle}</EntityLink>}
         </div>
       )}
 
-      <div className="flex items-center gap-2">
-        <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />
-        {track.durationMs > 0 && <span className="text-xs tabular-nums text-fg-faint">{formatDuration(track.durationMs)}</span>}
-      </div>
+      {showDuration && (
+        <div className={cn("flex items-center gap-2", presentation && "music-track-time")}>
+          {!presentation && availability}
+          {track.durationMs > 0 && <span className="text-xs tabular-nums text-fg-faint">{formatDuration(track.durationMs)}</span>}
+        </div>
+      )}
 
       {/* Rating stars */}
       <div className="flex items-center gap-1">
@@ -192,7 +204,7 @@ export const CatalogTrackRow = memo(function CatalogTrackRow({ track, columns, i
         title={track.title}
         sub={track.artistName ?? UNKNOWN_ARTIST}
         artworkUrl={track.artworkUrl}
-        className="ml-2"
+        className={presentation ? "music-track-share" : "ml-2"}
       />
     </div>
   );

@@ -82,7 +82,7 @@ describe("Home", () => {
   it("labels the real shelf types and uses the existing playback and navigation actions", () => {
     useCatalogStore.setState({ home: feed, status: "ready" });
     render(<HomeView />);
-    expect(screen.getByRole("heading", { name: "Recommended songs" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Recommended for You" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Recommended albums" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Play Test Record" }));
     expect(playQueue).toHaveBeenCalledWith([fromCatalog(track)], 0);
@@ -105,14 +105,42 @@ describe("Home", () => {
     expect(loadHome).toHaveBeenCalledExactlyOnceWith(true);
   });
 
+  it("features an actual playable song when the feed has no illustrated albums", () => {
+    const featured = { ...track, artworkUrl: "https://example.test/record.jpg" };
+    const second = { ...track, key: "youtubemusic:second", providerId: "second", title: "Next recommendation" };
+    useCatalogStore.setState({
+      home: { providers: [], sections: [{ title: "Recommended", items: [
+        { kind: "track", data: featured },
+        { kind: "track", data: second },
+      ] }] },
+      status: "ready",
+    });
+    render(<HomeView />);
+    const listen = screen.getByRole("button", { name: "Listen Now" });
+    expect(listen).toHaveAttribute("title", featured.title);
+    fireEvent.click(listen);
+    expect(playQueue).toHaveBeenCalledExactlyOnceWith([fromCatalog(featured)], 0);
+    expect(screen.getByRole("button", { name: `Play ${second.title}` })).toBeVisible();
+  });
+
+  it("plays real tracks from Recently Played and keeps the selected track highlighted", () => {
+    const current = fromCatalog(track)!;
+    const previous = { ...current, id: "youtubemusic:previous", title: "Previous Track" };
+    usePlayerStore.setState({ queue: [current], index: 0, status: "playing" });
+    render(<HomeView recent={[current, previous]} />);
+    const recent = within(screen.getByRole("region", { name: "Recently Played" }));
+    expect(recent.getByRole("button", { name: "Pause Test Record" }).closest("article")).toHaveAttribute("aria-current", "true");
+    fireEvent.click(recent.getByRole("button", { name: "Play Previous Track" }));
+    expect(playQueue).toHaveBeenCalledWith([current, previous], 1);
+  });
+
   it("retains saved results and presents the current-track action only when a track exists", () => {
     useCatalogStore.setState({ home: feed, status: "ready", stale: true });
     render(<HomeView />);
     expect(screen.getByRole("status")).toHaveTextContent("Showing saved catalog results");
     expect(screen.getByRole("button", { name: "Play Test Record" })).toBeVisible();
     act(() => usePlayerStore.setState({ queue: [fromCatalog(track)!], index: 0, status: "paused" }));
-    const resume = screen.getByRole("region", { name: "Continue listening" });
-    fireEvent.click(within(resume).getByRole("button", { name: "Play Test Record" }));
+    fireEvent.click(screen.getByRole("button", { name: "Listen Now" }));
     expect(toggle).toHaveBeenCalledOnce();
   });
 });

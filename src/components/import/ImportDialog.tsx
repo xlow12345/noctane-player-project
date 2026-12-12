@@ -1,6 +1,6 @@
-import { useEffect } from "react";
 import { AlertTriangle, CheckCircle2, FileAudio, FolderOpen, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { useImportStore } from "@/store/importStore";
 import { formatDuration } from "@/utils/format";
 import type { ScanIssue, ScanReport } from "@/types/music";
@@ -92,58 +92,44 @@ export function ImportDialog() {
   const { dialogOpen, status, progress, report, error } = useImportStore();
   const close = useImportStore((s) => s.closeDialog);
 
-  useEffect(() => {
-    if (!dialogOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [dialogOpen, close]);
-
   if (!dialogOpen) return null;
 
   const running = status === "running";
   const percent = progress && progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Import music"
-        className="flex max-h-full w-full max-w-xl flex-col gap-5 overflow-y-auto rounded-xl border border-line bg-elevated p-6 shadow-2xl"
-      >
-        <div className="flex items-start justify-between">
+    <Modal label="Import music" className="import-modal" onClose={close} jumpThrough>
+      {(dismiss) => <div className="import-modal-body">
+        <div className="app-dialog-heading">
           <div>
-            <h2 className="text-lg font-semibold">Import Music</h2>
+            <h2>Import Music</h2>
             <p className="mt-1 text-fg-dim">
               Folders are scanned recursively. Files already in your library are skipped.
             </p>
           </div>
           <button
             type="button"
+            data-initial-focus
             aria-label={running ? "Hide (import continues)" : "Close"}
-            onClick={close}
-            className="rounded p-1 text-fg-faint hover:bg-hover hover:text-fg"
+            onClick={dismiss}
+            className="app-icon-button"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {running && (
-          <div className="space-y-3">
+          <div className="space-y-3" role="status">
             <div className="flex items-center gap-2 text-fg-dim">
               <Loader2 className="h-4 w-4 animate-spin text-accent" />
               {progress
                 ? `Importing ${progress.processed.toLocaleString()} of ${progress.total.toLocaleString()} files`
                 : "Looking for audio files…"}
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
+            <div className="h-1.5 overflow-hidden rounded-full bg-app">
               <div
-                className="h-full rounded-full bg-accent transition-[width] duration-200"
-                style={{ width: `${progress ? percent : 6}%` }}
+                className="h-full origin-left rounded-full bg-accent transition-transform duration-(--motion-feedback)"
+                style={{ transform: `scaleX(${progress ? percent / 100 : 0.06})` }}
               />
             </div>
             {progress && (
@@ -158,7 +144,7 @@ export function ImportDialog() {
         )}
 
         {status === "error" && (
-          <div className="space-y-2 rounded-md bg-danger/10 p-4">
+          <div role="alert" className="space-y-2 rounded-control bg-danger/10 p-4">
             <div className="flex items-center gap-2 font-medium text-danger">
               <AlertTriangle className="h-4 w-4" />
               Import failed
@@ -175,13 +161,13 @@ export function ImportDialog() {
           <div className="flex items-center justify-between">
             <Picker />
             {status !== "idle" && (
-              <Button variant="ghost" onClick={close}>
+              <Button variant="ghost" onClick={dismiss}>
                 Done
               </Button>
             )}
           </div>
         )}
-      </div>
-    </div>
+      </div>}
+    </Modal>
   );
 }

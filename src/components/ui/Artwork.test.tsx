@@ -128,6 +128,17 @@ describe("Artwork", () => {
     unmount();
   });
 
+  it.each(["asset://localhost/cover.png", "http://asset.localhost/cover.png"])(
+    "loads a player asset URL directly: %s",
+    async (src) => {
+      const { container, unmount } = render(<Artwork kind="track" src={src} />);
+      await simulateImageLoad();
+      expect(container.querySelector("img")).toHaveAttribute("src", src);
+      expect(leaseCalls()).toHaveLength(0);
+      unmount();
+    },
+  );
+
   it("releases and re-acquires lease on source change", async () => {
     mockLeaseSequence([
       {

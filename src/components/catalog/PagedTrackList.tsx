@@ -43,7 +43,7 @@ export function PagedTrackList({ query, tracks, cursors }: Props) {
 
   return (
     <div>
-      <CatalogTrackList tracks={all} />
+      <CatalogTrackList tracks={all} presentation="music" />
       {Object.keys(next).length > 0 && (
         <div className="flex items-center gap-3 py-4">
           <Button onClick={() => void more()} disabled={loading}>

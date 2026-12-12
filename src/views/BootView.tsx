@@ -85,7 +85,9 @@ export function BootView({ onComplete }: BootViewProps) {
 
     // Progressive reveal based on initialization progress
     ctx.setLineDash([len, len]);
-    ctx.lineDashOffset = len * (1 - progress);
+    const reduceMotion = document.documentElement.hasAttribute("data-reduce-motion")
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ctx.lineDashOffset = reduceMotion ? 0 : len * (1 - progress);
     ctx.stroke();
     ctx.setLineDash([]); // reset
 

@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { useState, useMemo } from "react";
 import { Music, Disc3, ListMusic, Heart, LogOut } from "lucide-react";
 import { GlassPanel } from "@/components/ui/GlassPanel";
@@ -93,29 +94,26 @@ export function ProfileView({ id }: { id: string }) {
   }
 
   return (
-    <div className="lovable-profile flex h-full flex-col bg-app text-fg">
-      <div className="relative h-36 shrink-0 overflow-hidden bg-surface">
-      </div>
-
-      <div className="relative z-10 -mt-16 flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-end gap-5 px-8 pb-4">
+    <div className="lovable-profile profile-page flex h-full flex-col bg-app text-fg">
+      <div className="flex min-w-0 flex-col">
+        <div className="profile-header">
           <div className="relative z-20 shrink-0">
             <Artwork
               path={null}
               kind="artist"
-              className="h-36 w-36 rounded-full border-4 border-app shadow-2xl"
+              className="profile-cover"
             />
           </div>
 
           <div className="flex-1 min-w-0">
-            <h1 className="text-3xl font-bold tracking-tight">{user?.name || "Local listener"}</h1>
-            <p className="mt-1 text-sm text-fg-dim">{user ? `@${user.userId} · ${user.email}` : "Local profile · This device"}</p>
+            <h1 className="app-page-heading">{user?.name || "Local listener"}</h1>
+            <p className="mt-1 text-sm text-fg-dim break-all">{user ? `@${user.userId} · ${user.email}` : "Local profile · This device"}</p>
             <p className="mt-2 text-sm text-fg-dim">{error || "Public bio and profile editing require a profile service."}</p>
           </div>
-          <button type="button" onClick={() => navigate({ page: "settings" })} className="rounded-full bg-accent px-5 py-2.5 font-semibold text-surface shadow-lg hover:bg-accent-strong">Account settings</button>
+          <Button onClick={() => navigate({ page: "settings" })}>Account settings</Button>
         </div>
 
-        <div className="px-8 py-2">
+        <div className="profile-summary">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line pb-4 text-sm">
             <span><b className="text-fg">{playlists.length}</b> Playlists</span>
             <span><b className="text-fg">{Object.keys(ratings).length}</b> Ratings</span>
@@ -123,7 +121,7 @@ export function ProfileView({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="px-8 py-2">
+        <div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard label="Songs" value={tracks.length} icon={<Music className="h-5 w-5 text-accent" />} />
             <StatCard label="Artists" value={artists.length} icon={<Disc3 className="h-5 w-5 text-accent" />} />
@@ -132,8 +130,8 @@ export function ProfileView({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="px-8 py-2">
-          <div className="flex gap-1 overflow-x-auto pb-2">
+        <div>
+          <div className="profile-tabs" role="group" aria-label="Profile sections">
             {TABS.map((tab) => {
               const isActive = activeTab === tab;
               const Icon = TAB_ICONS[tab];
@@ -142,8 +140,9 @@ export function ProfileView({ id }: { id: string }) {
                   key={tab}
                   type="button"
                   onClick={() => setActiveTab(tab)}
+                  aria-pressed={isActive}
                   className={cn(
-                    "flex items-center gap-2 px-4 py-2 rounded-xl min-w-[120px] transition-all duration-200",
+                    "app-button-motion flex min-h-10 items-center gap-2 rounded-control px-3",
                     isActive
                       ? "bg-accent/10 border border-accent/30 text-accent"
                       : "bg-transparent text-fg-dim hover:bg-white/5 hover:text-fg",
@@ -157,7 +156,7 @@ export function ProfileView({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-8 py-4">
+        <div className="profile-content">
           {activeTab === "overview" && (
             <div className="space-y-6">
               {topArtists.length > 0 && (

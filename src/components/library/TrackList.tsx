@@ -18,6 +18,7 @@ interface Props {
   columns: TrackColumns;
   numbering?: Numbering;
   rowHeight?: number;
+  presentation?: "music";
   showHeader?: boolean;
   sort?: SortState;
   onSort?: (key: SortKey) => void;
@@ -29,14 +30,15 @@ export function TrackList({
   columns,
   numbering = "position",
   rowHeight = 48,
+  presentation,
   showHeader = true,
   sort,
   onSort,
 }: Props) {
   const multiDisc = tracks.some((t) => (t.discNumber ?? 1) > 1);
   return (
-    <div role="table">
-      {showHeader && <TrackListHeader columns={columns} sort={sort} onSort={onSort} />}
+    <div role="table" aria-label={presentation ? "Library tracks" : undefined} className={presentation ? "music-track-list" : undefined}>
+      {showHeader && <TrackListHeader columns={columns} sort={sort} onSort={onSort} presentation={presentation} />}
       <div className="pt-1">
         {tracks.map((track, i) => (
           <TrackRow
@@ -44,6 +46,7 @@ export function TrackList({
             track={track}
             columns={columns}
             height={rowHeight}
+            presentation={presentation}
             indexLabel={columns.index ? indexLabelFor(track, i, numbering, multiDisc) : undefined}
             onPlay={() => playLocalTracks(tracks, i)}
           />

@@ -20,6 +20,8 @@ export interface PlayerTrack {
   title: string;
   artistName: string | null;
   albumTitle: string | null;
+  year?: string | number | null;
+  explicit?: boolean;
   /** Ready-to-use image URL (local artwork already converted). */
   artworkSrc: string | null;
   durationMs: number;

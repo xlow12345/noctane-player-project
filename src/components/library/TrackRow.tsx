@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { AudioLines, Play } from "lucide-react";
 import { UNKNOWN_ARTIST } from "@/library/search";
 import { useSelectionStore } from "@/store/selectionStore";
 import { currentTrack, usePlayerStore } from "@/store/playerStore";
@@ -6,6 +7,7 @@ import { cn } from "@/utils/cn";
 import { formatDuration } from "@/utils/format";
 import type { Track } from "@/types/music";
 import { Artwork } from "@/components/ui/Artwork";
+import { musicTrackGrid } from "@/components/ui/musicTrackGrid";
 import { EntityLink } from "./EntityLink";
 import { LikeIndicator } from "./LikeIndicator";
 import { gridTemplate, type TrackColumns } from "./trackColumns";
@@ -19,11 +21,12 @@ interface Props {
   /** Text for the leading number column when `columns.index` is set. */
   indexLabel?: string;
   height: number;
+  presentation?: "music";
   /** Double-click handler: start playing from this row. */
   onPlay?: () => void;
 }
 
-export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, height, onPlay }: Props) {
+export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, height, onPlay, presentation }: Props) {
   const selected = useSelectionStore((s) => s.selected?.id === track.id);
   const playing = usePlayerStore((s) => currentTrack(s)?.id === `local:${track.id}`);
   const select = useSelectionStore.getState().select;
@@ -38,12 +41,14 @@ export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, hei
     <div
       role="row"
       aria-selected={selected}
+      aria-current={presentation && playing ? "true" : undefined}
       onClick={() => select(track)}
       onDoubleClick={onPlay}
-      style={{ height, gridTemplateColumns: gridTemplate(columns) }}
+      style={{ height, gridTemplateColumns: presentation ? musicTrackGrid(columns, true) : gridTemplate(columns) }}
       className={cn(
         "grid items-center gap-4 rounded-md px-3 text-fg-dim transition-colors",
         selected ? "bg-elevated text-fg" : "hover:bg-white/5",
+        presentation && "group music-track-row",
       )}
     >
       {columns.index && (
@@ -51,14 +56,28 @@ export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, hei
       )}
 
       <div className="flex min-w-0 items-center gap-3">
-        {columns.artwork && <Artwork path={track.artworkPath} kind="track" className="h-10 w-10" />}
+        {columns.artwork && (presentation && onPlay ? (
+          <button
+            type="button"
+            aria-label={`Play ${track.title}`}
+            title={`Play ${track.title}`}
+            className="music-track-play relative size-10 shrink-0 rounded-control"
+            onClick={(event) => { event.stopPropagation(); onPlay(); }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <Artwork path={track.artworkPath} kind="track" className="size-10" />
+            <span className="music-track-overlay" aria-hidden="true">
+              {playing ? <AudioLines size={17} /> : <Play size={16} fill="currentColor" />}
+            </span>
+          </button>
+        ) : <Artwork path={track.artworkPath} kind="track" className="h-10 w-10" />)}
         <div className="min-w-0">
-          <div className={cn("truncate font-medium", selected || playing ? "text-accent" : "text-fg")}>
-            {track.title}
+          <div title={presentation ? track.title : undefined} className={cn("truncate font-medium", selected || playing ? "text-accent" : "text-fg", presentation && "music-track-title")}>
+            <span>{track.title}</span>
           </div>
           {/* Without an artist column the artist moves under the title. */}
           {!columns.artist && columns.artistSubtitle !== false && (
-            <EntityLink route={artistLink} className="block max-w-full text-xs">
+            <EntityLink route={artistLink} className={cn("block max-w-full text-xs", presentation && "music-track-meta")}>
               {track.artistName ?? UNKNOWN_ARTIST}
             </EntityLink>
           )}
@@ -71,15 +90,15 @@ export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, hei
         </div>
       )}
 
-      {columns.album && track.albumTitle && (
+      {columns.album && (track.albumTitle || presentation) && (
         <div className="flex min-w-0">
-          <EntityLink route={albumLink}>{track.albumTitle}</EntityLink>
+          {track.albumTitle && <EntityLink route={albumLink}>{track.albumTitle}</EntityLink>}
         </div>
       )}
 
       <LikeIndicator liked={track.liked} />
 
-      <span className="text-right text-sm tabular-nums">
+      <span className={cn("text-right text-sm tabular-nums", presentation && "music-track-time")}>
         {track.durationMs > 0 && formatDuration(track.durationMs)}
       </span>
 
@@ -100,7 +119,7 @@ export const TrackRow = memo(function TrackRow({ track, columns, indexLabel, hei
         title={track.title}
         sub={track.artistName ?? UNKNOWN_ARTIST}
         artworkUrl={track.artworkPath}
-        className="ml-2"
+        className={presentation ? "music-track-share" : "ml-2"}
       />
     </div>
   );

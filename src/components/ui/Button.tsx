@@ -18,7 +18,7 @@ export function Button({ variant = "secondary", className, type = "button", ...p
     <button
       type={type}
       className={cn(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-colors duration-(--motion-feedback) disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex h-9 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium app-button-motion disabled:cursor-not-allowed disabled:opacity-45",
         VARIANTS[variant],
         className,
       )}

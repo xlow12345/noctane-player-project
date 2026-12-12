@@ -3,6 +3,7 @@ import type { Track } from "@/types/music";
 import { usePlayerStore } from "@/store/playerStore";
 import { assetUrl } from "@/utils/assets";
 import { artworkLogWrite } from "@/services/perfApi";
+import { releaseYear } from "@/utils/format";
 import type { PlayerTrack } from "./types";
 
 export function fromLocal(track: Track): PlayerTrack | null {
@@ -12,6 +13,7 @@ export function fromLocal(track: Track): PlayerTrack | null {
     title: track.title,
     artistName: track.artistName,
     albumTitle: track.albumTitle,
+    year: track.year,
     artworkSrc: track.artworkPath ? assetUrl(track.artworkPath) : null,
     durationMs: track.durationMs,
     source: { kind: "local", filePath: track.filePath },
@@ -34,6 +36,8 @@ export function fromCatalog(track: CatalogTrack): PlayerTrack | null {
     title: track.title,
     artistName: track.artistName,
     albumTitle: track.albumTitle,
+    year: releaseYear(track.releaseDate),
+    explicit: track.explicit,
     artworkSrc: track.artworkUrl,
     durationMs: track.durationMs,
     source: {

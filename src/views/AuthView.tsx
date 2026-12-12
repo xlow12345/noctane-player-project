@@ -1,18 +1,12 @@
-import { useCallback, useState } from "react";
-import { LogIn, Mail, Lock, Eye, EyeOff, User, Music, Loader2 } from "lucide-react";
+import { useCallback, useId, useState } from "react";
+import { ArrowLeft, LogIn, Mail, Eye, EyeOff, Music, Loader2 } from "lucide-react";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { cn } from "@/utils/cn";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/services/toast";
-import { supabaseApi } from "@/services/supabaseApi";
+import { useNavigationStore } from "@/store/navigationStore";
 import { useAuthStore } from "@/store/authStore";
-import {
-  isAuthenticatedOnline,
-  isStoredSessionOffline,
-  isSessionInvalid,
-  isNoSession,
-  isNotConfigured,
-} from "@/types/auth";
+import { isAuthenticatedOnline } from "@/types/auth";
 import { useShallow } from "zustand/react/shallow";
 
 function errorMessage(err: unknown): string {
@@ -47,24 +41,26 @@ function PasswordField({
   required?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
+  const id = useId();
   return (
     <div className="relative flex flex-col gap-1">
-      <label className="text-xs text-fg-faint uppercase tracking-wider font-medium">{label}</label>
+      <label htmlFor={id} className="text-metadata text-fg-dim">{label}</label>
       <div className="relative">
         <input
+          id={id}
           type={visible ? "text" : type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           autoComplete={autoComplete}
           required={required}
-          className="h-10 w-full rounded-xl bg-white/5 border border-white/10 pl-10 pr-9 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-accent focus:bg-white/10 transition-all"
+          className="h-10 w-full app-input pl-3 pr-12 text-sm text-fg placeholder:text-fg-faint transition-colors duration-(--motion-feedback)"
         />
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Hide password" : "Show password"}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-faint hover:text-fg transition-colors"
+          className="app-icon-button absolute right-0 top-1/2 -translate-y-1/2"
         >
           {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
@@ -82,57 +78,36 @@ export function AuthView() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [emailConfirmation, setEmailConfirmation] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const { loading, error, signUp, signIn } = useAuthStore(
     useShallow((s) => ({ loading: s.loading, error: s.error, signUp: s.signUp, signIn: s.signIn })),
-  );
-
-  const { session_status } = useAuthStore(
-    useShallow((s) => ({ session_status: s.session_status })),
   );
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     setEmailConfirmation(false);
 
-    // Validate client-side before invoking Rust commands
-    if (mode === "signup") {
-      if (!name) {
-        throw new Error("Enter your name to continue.");
-      }
-      if (!username) {
-        throw new Error("Choose a username.");
-      }
-      if (!/^[a-z0-9_.]+$/.test(username)) {
-        throw new Error("Username can only contain letters, numbers, dots and underscores.");
-      }
-      if (!email || !/\S+@\S+\.\S+/.test(email)) {
-        throw new Error("Enter a valid email address.");
-      }
-      if (password.length < 8) {
-        throw new Error("Use at least 8 characters.");
-      }
-      if (password !== confirmPassword) {
-        throw new Error("Passwords do not match.");
-      }
+    setValidationError(null);
+    try {
+      if (mode === "signup") {
+        if (!name.trim()) throw new Error("Enter your name to continue.");
+        if (!username) throw new Error("Choose a username.");
+        if (!/^[a-z0-9_.]+$/.test(username)) throw new Error("Use letters, numbers, dots or underscores for your username.");
+        if (!email || !/\S+@\S+\.\S+/.test(email)) throw new Error("Enter a valid email address.");
+        if (password.length < 8) throw new Error("Use at least 8 characters.");
+        if (password !== confirmPassword) throw new Error("Passwords do not match.");
 
-      await signUp(email, password, name);
-
-      // signUp updates the store internally. Check if a session was established.
-      const { session_status } = useAuthStore.getState();
-      if (!isAuthenticatedOnline(session_status)) {
-        // Email confirmation required: account created but no session yet.
-        setEmailConfirmation(true);
+        await signUp(email, password, name);
+        const { session_status, error } = useAuthStore.getState();
+        if (!error && !isAuthenticatedOnline(session_status)) setEmailConfirmation(true);
+      } else {
+        if (!email) throw new Error("Enter your email or username.");
+        if (!password) throw new Error("Enter your password.");
+        await signIn(email, password);
       }
-    } else {
-      if (!email) {
-        throw new Error("Enter your email or username.");
-      }
-      if (!password) {
-        throw new Error("Enter your password.");
-      }
-
-      await signIn(email, password);
+    } catch (error) {
+      setValidationError(errorMessage(error));
     }
   }, [mode, name, username, email, password, confirmPassword, signUp, signIn]);
 
@@ -149,18 +124,18 @@ export function AuthView() {
   const submitLabel = mode === "signup" ? "Create account" : "Log in";
 
   return (
-    <div className="lovable-auth auth-has-titlebar fixed inset-0 z-50 bg-black/90 backdrop-blur-[24px] flex items-center justify-center">
-      <div className="relative w-full max-w-[1040px] min-h-[650px] max-h-[calc(100vh-56px)] rounded-[28px] overflow-hidden shadow-2xl glass-panel flex flex-col md:flex-row">
+    <div className="lovable-auth auth-has-titlebar auth-page fixed inset-0 z-50 bg-app">
+      <div className="auth-card glass-panel">
         {/* Brand side */}
-        <section className="flex-1 md:flex-none md:w-[calc(1.02fr)] p-8 md:p-12 flex flex-col justify-between overflow-hidden relative">
+        <section className="auth-intro">
           <div className="relative z-10 flex flex-col gap-8">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent">
                 <Music className="h-5 w-5" />
               </div>
               <div className="flex flex-col">
-                <span className="text-[10px] tracking-wider uppercase text-fg-faint letter-spacing-wide">YOUR MUSIC. YOUR SPACE.</span>
-                <span className="text-fg text-[clamp(34px,4vw,52px)] font-bold leading-[1.06] tracking-tight">
+                <span className="text-metadata text-fg-dim">Noctane</span>
+                <span className="app-page-heading">
                   Find your own frequency.
                 </span>
               </div>
@@ -168,36 +143,28 @@ export function AuthView() {
             <p className="text-sm leading-relaxed text-fg-dim max-w-[340px]">
               A home for the music you love. Build your library, discover artists and make every listening session yours.
             </p>
-            <div className="mt-8 flex gap-2 h-11">
-              {[1, 2, 3, 4].map((i) => (
-                <div
-                  key={i}
-                  className="h-full w-[3px] rounded-full bg-maple animate-pulse"
-                  style={{ animationDelay: `${i * 0.2}s`, height: `var(--h${i})` }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="relative z-10">
-            <span className="text-[11px] tracking-wider text-fg-faint uppercase">NOCTANE DESKTOP · MADE FOR LISTENING</span>
           </div>
         </section>
 
         {/* Form side */}
-        <section className="flex-1 p-8 md:p-16 flex flex-col justify-center bg-white/5">
+        <section className="auth-form">
+          <Button variant="ghost" className="mb-4" onClick={() => useNavigationStore.getState().back()}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back
+          </Button>
           <div className="mx-auto max-w-[370px] w-full">
-            <div className="mb-8">
-              <h2 className="text-[27px] font-bold tracking-tight mb-2">{formTitle}</h2>
+            <div className="mb-4">
+              <h2 className="app-page-heading mb-2">{formTitle}</h2>
               <p className="text-sm text-fg-faint">{formDesc}</p>
             </div>
 
             {/* Switch tabs */}
-            <div className="grid grid-cols-2 p-1 rounded-xl border border-white/10 bg-white/5 mb-8">
+            <div className="grid grid-cols-2 p-1 rounded-xl border border-white/10 bg-white/5 mb-4">
               <button
                 type="button"
-                onClick={() => setMode("signup")}
+                aria-pressed={mode === "signup"}
+                onClick={() => { setMode("signup"); setValidationError(null); }}
                 className={cn(
-                  "flex items-center justify-center rounded-lg h-10 text-sm font-medium transition-all duration-200",
+                  "flex items-center justify-center rounded-lg h-10 text-sm font-medium app-button-motion",
                   mode === "signup"
                     ? "bg-accent/20 border border-accent/40 text-accent"
                     : "text-fg-dim hover:bg-white/10 hover:text-fg",
@@ -207,9 +174,10 @@ export function AuthView() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("login")}
+                aria-pressed={mode === "login"}
+                onClick={() => { setMode("login"); setValidationError(null); }}
                 className={cn(
-                  "flex items-center justify-center rounded-lg h-10 text-sm font-medium transition-all duration-200",
+                  "flex items-center justify-center rounded-lg h-10 text-sm font-medium app-button-motion",
                   mode === "login"
                     ? "bg-accent/20 border border-accent/40 text-accent"
                     : "text-fg-dim hover:bg-white/10 hover:text-fg",
@@ -219,23 +187,23 @@ export function AuthView() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-3">
               {mode === "signup" && (
                 <>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-fg-faint uppercase tracking-wider font-medium">Your name</label>
-                    <input
+                    <label htmlFor="auth-name" className="text-metadata text-fg-dim">Your name</label>
+                    <input id="auth-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="What should we call you?"
                       autoComplete="name"
-                      className="h-[47px] w-full rounded-xl bg-white/5 border border-white/10 pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-accent focus:bg-white/10 transition-all"
+                      className="h-10 w-full app-input pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint transition-colors duration-(--motion-feedback)"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] text-fg-faint uppercase tracking-wider font-medium">Username</label>
-                    <input
+                    <label htmlFor="auth-username" className="text-metadata text-fg-dim">Username</label>
+                    <input id="auth-username"
                       type="text"
                       value={username}
                       onChange={(e) =>
@@ -245,7 +213,7 @@ export function AuthView() {
                       autoComplete="username"
                       maxLength={20}
                       spellCheck={false}
-                      className="h-[47px] w-full rounded-xl bg-white/5 border border-white/10 pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-accent focus:bg-white/10 transition-all"
+                      className="h-10 w-full app-input pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint transition-colors duration-(--motion-feedback)"
                     />
                     <p className="text-[11px] text-fg-faint">
                       Choose a unique username. Letters, numbers, dots and underscores.
@@ -254,16 +222,16 @@ export function AuthView() {
                 </>
               )}
               <div className="flex flex-col gap-1">
-                <label className="text-[11px] text-fg-faint uppercase tracking-wider font-medium">
+                <label htmlFor="auth-email" className="text-metadata text-fg-dim">
                   {mode === "signup" ? "Email address" : "Email or username"}
                 </label>
-                <input
+                <input id="auth-email"
                   type={mode === "signup" ? "email" : "text"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={mode === "signup" ? "you@gmail.com" : "you@gmail.com or @username"}
                   autoComplete={mode === "signup" ? "email" : "username"}
-                  className="h-[47px] w-full rounded-xl bg-white/5 border border-white/10 pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-accent focus:bg-white/10 transition-all"
+                  className="h-10 w-full app-input pl-4 pr-4 text-sm text-fg placeholder:text-fg-faint transition-colors duration-(--motion-feedback)"
                 />
               </div>
               <PasswordField
@@ -291,7 +259,7 @@ export function AuthView() {
                       type="checkbox"
                       checked={remember}
                       onChange={(e) => setRemember(e.target.checked)}
-                      className="w-4 h-4 rounded bg-white/5 border border-white/10 text-accent focus:ring-accent"
+                      className="w-4 h-4 rounded app-input text-accent focus:ring-accent"
                     />
                     Remember me
                   </label>
@@ -307,8 +275,8 @@ export function AuthView() {
                   </a>
                 </div>
               )}
-              {error && (
-                <div className="text-sm text-danger">{errorMessage(error)}</div>
+              {(validationError || error) && (
+                <div role="alert" className="text-sm text-danger">{validationError || error}</div>
               )}
               {emailConfirmation && (
                 <div className="text-sm text-fg-dim">
@@ -319,7 +287,7 @@ export function AuthView() {
                 variant="primary"
                 type="submit"
                 disabled={loading || !canSubmit}
-                className="w-full h-[48px] text-base font-bold hover:scale-[1.005] active:scale-[0.995]"
+                className="w-full h-11"
               >
                 {loading ? (
                   <>
@@ -335,7 +303,7 @@ export function AuthView() {
               </Button>
             </form>
 
-            <div className="mt-8 flex items-center gap-3 text-[10px] text-fg-faint uppercase tracking-wider">
+            <div className="mt-5 flex items-center gap-3 text-[10px] text-fg-faint uppercase tracking-wider">
               <span className="flex-1 border-t border-white/10" />
               <span>OR CONTINUE WITH</span>
               <span className="flex-1 border-t border-white/10" />
@@ -347,17 +315,17 @@ export function AuthView() {
                 toast("Google sign-in is not connected yet.", "info");
               }}
               disabled
-              className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-fg-dim hover:bg-white/10 hover:text-fg transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 text-fg-dim hover:bg-white/10 hover:text-fg app-button-motion disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {GOOGLE_SVG}
               <span className="text-sm font-medium">Continue with Google</span>
             </button>
 
-            <p className="mt-6 text-[11px] text-center text-fg-faint leading-relaxed">
+            <p className="mt-4 text-[11px] text-center text-fg-faint leading-relaxed">
               By creating an account, you agree to our <a href="#" className="text-accent hover:text-accent-strong underline">Terms of Service</a> and <a href="#" className="text-accent hover:text-accent-strong underline">Privacy Policy</a>.
             </p>
 
-            <div className="mt-6 text-center text-xs text-fg-faint">
+            <div className="mt-4 text-center text-xs text-fg-faint">
               Account credentials are stored in your operating system's credential manager. No passwords are saved locally.
             </div>
           </div>

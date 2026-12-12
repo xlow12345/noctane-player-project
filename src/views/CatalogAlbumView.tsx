@@ -1,10 +1,12 @@
-﻿import { useEffect } from "react";
+﻿import { Disc3 } from "lucide-react";
+import { useEffect } from "react";
 import { AvailabilityBadge, ProviderBadge } from "@/components/catalog/badges";
 import { AlbumArtistCredits } from "@/components/catalog/CatalogCards";
 import { CatalogNotice } from "@/components/catalog/CatalogNotice";
 import { CatalogTrackList } from "@/components/catalog/CatalogTrackList";
 import { ExternalLink } from "@/components/catalog/ExternalLink";
-import { Artwork } from "@/components/ui/Artwork";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { MusicDetailHeader, MusicLoading, MusicSection } from "@/components/ui/MusicPage";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { PageScroll } from "@/components/ui/Layout";
 import { useCatalogQuery } from "@/hooks/useCatalogQuery";
@@ -53,7 +55,7 @@ export function CatalogAlbumView({ provider, id }: { provider: ProviderId; id: s
   }, [data, stale, loading, error, provider, id]);
 
   if (error && !data) return <ErrorNotice title="Can't open this album" message={error} onRetry={reload} />;
-  if (!data) return loading ? <div className="p-8 text-fg-dim">Loading albumâ€¦</div> : null;
+  if (!data) return loading ? <PageScroll className="music-page"><MusicLoading label="Loading album…" detail="album" /></PageScroll> : null;
 
   // Cache fresh results for instant remounts.
   if (data && !stale && !loading) {
@@ -70,50 +72,41 @@ export function CatalogAlbumView({ provider, id }: { provider: ProviderId; id: s
   const year = releaseYear(album.releaseDate);
   const totalMs = tracks.reduce((sum, t) => sum + t.durationMs, 0);
   const unplayable = tracks.filter((t) => t.playback.kind === "none").length;
-  const artistIdentity = (t: (typeof tracks)[number]) => {
-    const name = t.artistName?.trim().replace(/\s+/g, " ").toLowerCase() ?? "";
-    if (name) return `name:${name}`;
-    if (t.artistRef) return `ref:${t.artistRef.provider}:${t.artistRef.id}`;
-    return "unknown";
-  };
-  // Missing artistRef is not treated as different when names clearly match.
-  const showArtistColumn = new Set(tracks.map(artistIdentity)).size > 1;
-
   return (
-    <PageScroll>
+    <PageScroll className="music-page">
       <CatalogNotice stale={stale} onRetry={reload} />
-      <div className="flex items-end gap-6 pb-8 pt-2">
-        <Artwork src={album.artworkUrl} kind="album" className="h-48 w-48" />
-        <div className="min-w-0 space-y-3">
-          <div className="text-xs font-medium uppercase tracking-wide text-fg-faint">Album</div>
-          <h1 className="truncate text-4xl font-bold">{album.title}</h1>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fg-dim">
-            <AlbumArtistCredits album={album} className="font-medium text-fg" linkClassName="font-medium text-fg" />
-            {year && <span>Â· {year}</span>}
-            <span>Â· {pluralize(tracks.length, "song")}</span>
-            {totalMs > 0 && <span>Â· {formatTotalDuration(totalMs)}</span>}
-            <span>Â·</span>
-            <ProviderBadge provider={album.provider} className="text-sm" />
-            <AvailabilityBadge kind={album.playback} reason={undefined} />
-          </div>
-          <PlaybackActions tracks={catalogQueue(tracks)} emptyReason="None of this album's tracks can be played" />
-          {album.license && (
-            <p className="text-sm text-fg-faint" title="The license the rights holder published this recording under">
-              License: {album.license}
-            </p>
-          )}
-          {unplayable > 0 && (
-            <p className="text-sm text-fg-faint">{pluralize(unplayable, "track")} can't be played.</p>
-          )}
-          <ExternalLink url={album.externalUrl} label={`Open on ${PROVIDER_NAMES[album.provider]}`} />
-        </div>
-      </div>
-
-      <CatalogTrackList
-        tracks={tracks}
-        columns={{ album: false, artist: showArtistColumn }}
-        numbered
+      <MusicDetailHeader
+        kind="album"
+        src={album.artworkUrl}
+        title={album.title}
+        metadata={(
+          <>
+            <AlbumArtistCredits album={album} className="music-detail-credit" linkClassName="music-detail-credit" />
+            {year && <span>{year}</span>}
+            <span>{pluralize(album.trackCount ?? tracks.length, "song")}</span>
+            {totalMs > 0 && <span>{formatTotalDuration(totalMs)}</span>}
+            <ProviderBadge provider={album.provider} />
+            <AvailabilityBadge kind={album.playback} />
+          </>
+        )}
+        actions={(
+          <>
+            <PlaybackActions tracks={catalogQueue(tracks)} emptyReason="None of this album's tracks can be played" />
+            <ExternalLink url={album.externalUrl} label={`Open on ${PROVIDER_NAMES[album.provider]}`} />
+          </>
+        )}
+        notes={(album.license || unplayable > 0) && (
+          <>
+            {album.license && <p>License: {album.license}</p>}
+            {unplayable > 0 && <p>{pluralize(unplayable, "track")} can't be played.</p>}
+          </>
+        )}
       />
+      <MusicSection title="Tracklist">
+        {tracks.length > 0 ? (
+          <CatalogTrackList tracks={tracks} columns={{}} numbered presentation="music" />
+        ) : <EmptyState icon={Disc3} title="No tracks available" />}
+      </MusicSection>
     </PageScroll>
   );
 }

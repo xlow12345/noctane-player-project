@@ -59,9 +59,9 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (on:
       aria-label={label}
       title={label}
       onClick={() => onChange(!checked)}
-      className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", checked ? "bg-accent" : "bg-white/15")}
+      className="settings-switch"
     >
-      <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-fg transition-all", checked ? "left-[18px]" : "left-0.5")} />
+      <span aria-hidden="true" />
     </button>
   );
 }
@@ -824,11 +824,11 @@ function stubPanel(title: string, description: string, children: React.ReactNode
 }
 
 function unavailable(text: string) {
-  return <span className="max-w-[58%] text-right text-sm leading-5 text-fg-dim">Unavailable: {text}</span>;
+  return <span className="settings-unavailable">Unavailable: {text}</span>;
 }
 
 function SettingRow({ title, detail, children }: { title: string; detail?: string; children?: React.ReactNode }) {
-  return <div className="flex min-h-14 items-center justify-between gap-5 border-b border-white/10 py-3 last:border-0"><div><p className="font-medium">{title}</p>{detail && <p className="mt-1 text-xs text-fg-faint">{detail}</p>}</div>{children}</div>;
+  return <div className="settings-row"><div className="min-w-0"><p className="font-medium">{title}</p>{detail && <p className="mt-1 text-xs text-fg-faint">{detail}</p>}</div>{children}</div>;
 }
 
 function AccountPanel() {
@@ -847,7 +847,7 @@ function AccountPanel() {
 
 function GeneralPanel() {
   return stubPanel("General", "Language, startup and window behaviour.", <div className="space-y-4">
-    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Language & region</h3><SettingRow title="Language" detail="The interface currently ships in English."><select disabled className="rounded-lg bg-surface px-3 py-2 text-fg"><option>English</option></select></SettingRow><SettingRow title="Decimal mark" detail="Ratings and numbers currently use the system locale.">{unavailable("locale-aware number formatting is not wired to app preferences.")}</SettingRow></section>
+    <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Language & region</h3><SettingRow title="Language" detail="The interface currently ships in English."><select disabled aria-label="Language" className="app-input px-3 py-2"><option>English</option></select></SettingRow><SettingRow title="Decimal mark" detail="Ratings and numbers currently use the system locale.">{unavailable("locale-aware number formatting is not wired to app preferences.")}</SettingRow></section>
     <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Startup</h3><SettingRow title="Launch when I sign in">{unavailable("Windows startup registration requires an autostart plugin and OS lifecycle wiring.")}</SettingRow><SettingRow title="Start minimised">{unavailable("startup arguments and window visibility restoration are not implemented.")}</SettingRow><SettingRow title="Open on" detail="The app currently starts on Home.">{unavailable("saved startup routing is not implemented.")}</SettingRow></section>
     <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Window</h3><SettingRow title="Show tray icon">{unavailable("the Tauri tray plugin and tray menu are not configured.")}</SettingRow><SettingRow title="When I close the window">{unavailable("close-to-tray and quit lifecycle handling are not configured.")}</SettingRow></section>
     <section className="rounded-xl bg-elevated px-4"><h3 className="pt-3 font-semibold">Updates</h3><SettingRow title="Update automatically">{unavailable("no Tauri updater plugin, signed update endpoint, or release channel is configured.")}</SettingRow></section>
@@ -882,7 +882,20 @@ function LibraryPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number; currentPath: string } | null>(null);
   const refresh = useLibraryStore((s) => s.refresh);
-  useEffect(() => { let off: (() => void) | undefined; void onScanProgress((p) => setProgress(p)).then((unlisten) => { off = unlisten; }); return () => off?.(); }, []);
+  useEffect(() => {
+    let disposed = false;
+    let off: (() => void) | undefined;
+    void onScanProgress((report) => {
+      if (!disposed) setProgress(report);
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else off = unlisten;
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, []);
   const saveFolders = (next: string[]) => { setFolders(next); try { localStorage.setItem("noctane.library-folders", JSON.stringify(next)); } catch { setMessage("Could not save folder list in this WebView storage."); } };
   const scan = async (paths: string[]) => {
     if (!paths.length || busy) return;
@@ -903,7 +916,7 @@ function NotificationsPanel() {
 }
 
 function ShortcutsPanel() {
-  return stubPanel("Shortcuts", "Keyboard and media keys.", <><section className="rounded-xl bg-elevated px-4"><SettingRow title="Jump to anything"><kbd className="rounded bg-white/10 px-2 py-1">Ctrl K</kbd></SettingRow><SettingRow title="Play / pause, next and previous">Use the controls in the player bar.</SettingRow><SettingRow title="Track menu">Right-click a supported track row.</SettingRow></section><section className="rounded-xl bg-elevated px-4"><SettingRow title="Use media keys">{unavailable("OS media-key registration is not configured.")}</SettingRow><SettingRow title="Global shortcuts">{unavailable("Tauri global-shortcut plugin is not configured.")}</SettingRow></section></>);
+  return stubPanel("Shortcuts", "Keyboard and media keys.", <><section className="rounded-xl bg-elevated px-4"><SettingRow title="Jump to anything"><kbd className="rounded bg-white/10 px-2 py-1">Ctrl K</kbd></SettingRow><SettingRow title="Play / pause, next and previous">Use the controls in the player bar.</SettingRow><SettingRow title="Track menu">Use the labeled actions on each track row.</SettingRow></section><section className="rounded-xl bg-elevated px-4"><SettingRow title="Use media keys">{unavailable("OS media-key registration is not configured.")}</SettingRow><SettingRow title="Global shortcuts">{unavailable("Tauri global-shortcut plugin is not configured.")}</SettingRow></section></>);
 }
 
 function PrivacyPanel() {
@@ -973,11 +986,11 @@ export function SettingsView() {
   const visibleTabs = SETTING_TABS.filter((tab) => tab.label.toLowerCase().includes(tabQuery.trim().toLowerCase()));
 
   return (
-    <div className="lovable-settings flex h-full flex-col gap-4 overflow-hidden bg-transparent p-3 text-fg">
-      <h1 className="px-1 text-3xl font-bold tracking-tight">Settings</h1>
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+    <div className="lovable-settings settings-page">
+      <h1 className="app-page-heading">Settings</h1>
+      <div className="settings-layout">
         {/* Settings category navigation */}
-        <GlassPanel strong className="w-64 shrink-0 overflow-y-auto p-3">
+        <GlassPanel strong className="settings-nav">
           <div className="flex flex-col gap-3">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
@@ -987,7 +1000,7 @@ export function SettingsView() {
                 onChange={(event) => setTabQuery(event.target.value)}
                 placeholder="Search settings"
                 aria-label="Search settings"
-                className="h-10 w-full rounded-full border border-white/10 bg-surface/70 pl-9 pr-3 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:ring-1 focus:ring-accent"
+                className="app-input h-10 w-full pl-9 pr-3 text-sm"
               />
             </label>
             <nav className="flex flex-col gap-1" aria-label="Settings">
@@ -1000,14 +1013,14 @@ export function SettingsView() {
                     onClick={() => setActiveTab(id)}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
+                      "app-button-motion flex min-h-10 items-center gap-2 rounded-control px-2.5 text-left",
                       isActive
                         ? "border border-white/10 bg-white/10 text-fg"
                         : "border border-transparent text-fg-dim hover:bg-white/5 hover:text-fg",
                     )}
                   >
                     <Icon className="h-4 w-4 shrink-0 opacity-70" />
-                    <span className="flex-1 min-w-0 truncate">{label}</span>
+                    <span className="min-w-0 flex-1">{label}</span>
                   </button>
                 );
               })}
@@ -1017,10 +1030,10 @@ export function SettingsView() {
         </GlassPanel>
 
         {/* Content area */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-1 py-2">
+        <div key={activeTab} className="settings-content">
           {error && <p className="mb-4 text-danger">Couldn't read settings: {error}</p>}
           {!providers && !error && activeTab === "sources" && <p className="text-fg-dim">Loading…</p>}
-          <div className="max-w-5xl space-y-4">
+          <div className="settings-panel max-w-5xl space-y-4">
             <header>
               <h2 className="text-2xl font-bold tracking-tight">{activeLabel}</h2>
               {activeTab === "account" && <p className="mt-1 text-sm text-fg-dim">Your profile, sign-in and devices.</p>}
@@ -1029,8 +1042,7 @@ export function SettingsView() {
               <>
                 <p className="mb-4 text-sm text-fg-dim">
                   Each provider is used only as far as its own terms allow. A provider that needs credentials stays off until
-                  they are verified, and nothing is substituted in its place. Credentials are saved in the Windows Credential
-                  Manager by the app's backend and never reach the interface.
+                  they are verified. Noctane stores credentials through the app’s backend.
                 </p>
                 <ul className="flex flex-col gap-3">
                   {providers.map((p) => (

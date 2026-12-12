@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { PlayerTrack } from "@/playback/types";
 import { AlbumView } from "@/views/AlbumView";
 import { AlbumsView } from "@/views/AlbumsView";
 import { ArtistView } from "@/views/ArtistView";
@@ -27,11 +28,11 @@ function Scoped({ online, local }: { online: ReactNode; local: ReactNode }) {
 }
 
 /** Maps the current route to its view. Detail views are keyed so they reset per entity. */
-export function Router() {
+export function Router({ recent }: { recent: PlayerTrack[] }) {
   const route = useRoute();
   switch (route.page) {
     case "home":
-      return <HomeView />;
+      return <HomeView recent={recent} />;
     case "search":
       return <SearchView />;
     case "songs":

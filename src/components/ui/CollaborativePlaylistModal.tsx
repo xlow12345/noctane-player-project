@@ -1,31 +1,22 @@
-import { ArrowLeft, Users } from "lucide-react";
-import { GlassPanel } from "@/components/ui/GlassPanel";
+import { Users, X } from "lucide-react";
+import { Button } from "./Button";
+import { Modal } from "./Modal";
 
-interface CollaborativePlaylistModalProps {
-  open: boolean;
-  onClose: () => void;
-  playlistName: string;
-}
-
-export function CollaborativePlaylistModal({ open, onClose, playlistName }: CollaborativePlaylistModalProps) {
+export function CollaborativePlaylistModal({ open, onClose, playlistName }: { open: boolean; onClose: () => void; playlistName: string }) {
   if (!open) return null;
-
   return (
-    <div className="lovable-dialog fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="collaboration-title" className="w-full max-w-lg">
-      <GlassPanel strong className="relative space-y-4 p-6">
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-hover p-2 hover:bg-selected">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <Users className="h-8 w-8 text-accent" />
-        <h2 id="collaboration-title" className="text-xl font-bold">Shared playlists unavailable</h2>
-        <p className="text-fg-dim">
-          “{playlistName}” is stored in this device’s library. The current collaboration record is local metadata only; it does not create an invite link or share changes with other accounts.
+    <Modal label="Shared playlists unavailable" className="collaboration-modal" onClose={onClose} jumpThrough>
+      {(dismiss) => <div className="share-dialog-body">
+        <header className="app-dialog-heading">
+          <h2>Shared playlists unavailable</h2>
+          <button type="button" data-initial-focus aria-label="Close" className="app-icon-button" onClick={dismiss}><X size={19} aria-hidden="true" /></button>
+        </header>
+        <p className="flex items-start gap-3 text-fg-dim">
+          <Users size={20} className="shrink-0 text-accent" aria-hidden="true" />
+          “{playlistName}” is stored on this device. The local collaboration record cannot invite other listeners or synchronize edits.
         </p>
-        <p className="text-sm text-fg-faint">Real collaboration requires authenticated membership, server-side playlist permissions, and synchronized playlist writes.</p>
-        <button type="button" onClick={onClose} className="rounded-full bg-accent px-4 py-2 font-semibold text-surface">Close</button>
-      </GlassPanel>
-      </div>
-    </div>
+        <Button className="justify-self-end" onClick={dismiss}>Done</Button>
+      </div>}
+    </Modal>
   );
 }

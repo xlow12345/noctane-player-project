@@ -17,9 +17,10 @@ interface CardProps {
   title: string;
   subtitle: ReactNode;
   className?: string;
+  inlineMetadata?: boolean;
 }
 
-export function Card({ route, artworkPath, artworkSrc, kind, title, subtitle, className }: CardProps) {
+export function Card({ route, artworkPath, artworkSrc, kind, title, subtitle, className, inlineMetadata }: CardProps) {
   const round = kind === "artist";
   return (
     <div className="media-card group min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_220px]">
@@ -27,16 +28,23 @@ export function Card({ route, artworkPath, artworkSrc, kind, title, subtitle, cl
         type="button"
         onClick={() => navigate(route)}
         className={cn(
-          "media-card-action block w-full rounded-lg p-2 text-left transition-all duration-200 hover:bg-white/5",
+          "media-card-action block w-full rounded-media p-2 text-left hover:bg-hover",
           className,
         )}
       >
         <Artwork path={artworkPath} src={artworkSrc} kind={kind} className="media-card-cover aspect-square w-full" />
-        <div className={`media-card-title mt-3 truncate font-medium ${round ? "text-center" : ""}`}>{title}</div>
+        {inlineMetadata ? (
+          <span className="collection-card-copy">
+            <span className="media-card-title">{title}</span>
+            <span className="media-card-meta">{subtitle}</span>
+          </span>
+        ) : <div className={`media-card-title mt-3 truncate font-medium ${round ? "text-center" : ""}`}>{title}</div>}
       </button>
-      <div className={`media-card-meta truncate px-2 text-xs text-fg-dim ${round ? "text-center" : ""}`}>
-        {subtitle}
-      </div>
+      {!inlineMetadata && (
+        <div className={`media-card-meta truncate px-2 text-xs text-fg-dim ${round ? "text-center" : ""}`}>
+          {subtitle}
+        </div>
+      )}
     </div>
   );
 }
@@ -79,12 +87,13 @@ export function ArtistCard({ artist }: { artist: Artist }) {
   );
 }
 
-export function PlaylistCard({ playlist, artworkPath }: { playlist: Playlist; artworkPath?: string | null }) {
+export function PlaylistCard({ playlist, artworkPath, inlineMetadata }: { playlist: Playlist; artworkPath?: string | null; inlineMetadata?: boolean }) {
   return (
     <Card
       route={{ page: "playlist", id: playlist.id }}
       artworkPath={artworkPath ?? playlist.artworkPath ?? null}
       kind="playlist"
+      inlineMetadata={inlineMetadata}
       title={playlist.name}
       subtitle={pluralize(playlist.trackCount, "song")}
     />

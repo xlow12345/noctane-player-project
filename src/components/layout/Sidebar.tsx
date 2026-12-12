@@ -1,151 +1,200 @@
-import { CircleUserRound, FolderPlus, Heart, Home, Inbox, ListMusic, Loader2, Plus, Search, Settings } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { CircleArrowDown, FolderPlus, Heart, Home, Inbox, LibraryBig, ListMusic, Loader2, Search, Settings, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { Artwork } from "@/components/ui/Artwork";
 import { useImportStore } from "@/store/importStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useAuthStore } from "@/store/authStore";
-import {
-  navigate,
-  sectionOf,
-  useRoute,
-  type Route,
-  type SectionId,
-} from "@/store/navigationStore";
-import { cn } from "@/utils/cn";
+import { navigate, sectionOf, useRoute, type Route, type SectionId } from "@/store/navigationStore";
 
 const NAV_ITEMS = [
   { id: "home", label: "Home", icon: Home, route: { page: "home" } },
   { id: "search", label: "Search", icon: Search, route: { page: "search" } },
-  { id: "library", label: "Your Library", icon: ListMusic, route: { page: "library" } },
+  { id: "library", label: "Your Library", icon: LibraryBig, route: { page: "library" } },
+  { id: "playlists", label: "Playlists", icon: ListMusic, route: { page: "playlists" } },
   { id: "liked", label: "Liked Songs", icon: Heart, route: { page: "liked" } },
 ] satisfies { id: SectionId; label: string; icon: LucideIcon; route: Route }[];
 
-function ImportButton() {
-  const status = useImportStore((s) => s.status);
-  const progress = useImportStore((s) => s.progress);
-  const openDialog = useImportStore((s) => s.openDialog);
-  const running = status === "running";
+type RailButtonProps = Omit<ComponentPropsWithoutRef<"button">, "type" | "className"> & { label: string };
 
+function RailButton({ label, children, ...props }: RailButtonProps) {
   return (
-    <button
-      type="button"
-      onClick={openDialog}
-      className={cn(
-        "sidebar-import flex w-full items-center gap-2 rounded-control px-2 text-left font-medium transition-colors hover:bg-hover",
-        running ? "border border-accent" : "border border-line",
-      )}
-    >
-      {running ? (
-        <Loader2 className="size-4 shrink-0 animate-spin text-accent" aria-hidden="true" />
-      ) : (
-        <FolderPlus className="size-[18px] shrink-0 text-accent" aria-hidden="true" />
-      )}
-      <span className="min-w-0 flex-1">
-        {running
-          ? progress
-            ? `Importing ${progress.processed}/${progress.total}`
-            : "Importing…"
-          : "Import Music"}
-      </span>
+    <button type="button" className="sidebar-button" aria-label={label} {...props}>
+      {children}
+      <span className="sidebar-visible-name" aria-hidden="true">{label}</span>
+      <span className="sidebar-tooltip" aria-hidden="true">{label}</span>
     </button>
   );
 }
 
-export function Sidebar() {
-  const active = sectionOf(useRoute());
+function ImportButton() {
+  const running = useImportStore((s) => s.status === "running");
+  const progress = useImportStore((s) => s.progress);
+  const openDialog = useImportStore((s) => s.openDialog);
+  const label = running
+    ? progress ? `Importing ${progress.processed}/${progress.total}` : "Importing…"
+    : "Import Music";
+
+  return (
+    <RailButton label={label} onClick={openDialog}>
+      {running ? <Loader2 size={20} className="animate-spin" aria-hidden="true" /> : <FolderPlus size={20} aria-hidden="true" />}
+    </RailButton>
+  );
+}
+
+function RailPopover({ label, icon, active, onNavigate, children }: {
+  label: string;
+  icon: ReactNode;
+  active?: boolean;
+  onNavigate?: () => void;
+  children: (select: (route: Route) => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismissOutside(event: PointerEvent) {
+      if (!container.current?.contains(event.target as Node)) setOpen(false);
+    }
+    window.addEventListener("pointerdown", dismissOutside);
+    panel.current?.querySelector("button")?.focus();
+    return () => window.removeEventListener("pointerdown", dismissOutside);
+  }, [open]);
+
+  function close() {
+    container.current?.querySelector("button")?.focus();
+    setOpen(false);
+  }
+
+  return (
+    <div
+      className="sidebar-popover-anchor"
+      ref={container}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <RailButton label={label} aria-expanded={open} aria-controls={id} data-current={active || undefined} onClick={() => setOpen(!open)}>
+        {icon}
+      </RailButton>
+      <div id={id} ref={panel} className="sidebar-popover" role="group" aria-label={label} hidden={!open}>
+        {open && children((route) => {
+          navigate(route);
+          onNavigate?.();
+          close();
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PlaylistShortcuts({ currentId, onNavigate }: { currentId?: number; onNavigate?: () => void }) {
   const playlists = useLibraryStore((s) => s.playlists);
-  const displayName = useAuthStore((s) => s.user?.name);
+  if (!playlists.length) return null;
+
+  return (
+    <ul className="sidebar-playlists" aria-label="Playlist shortcuts">
+      {playlists.map(({ id, name, artworkPath }) => (
+        <li key={id}>
+          <RailButton label={name} data-current={currentId === id || undefined} onClick={() => {
+            navigate({ page: "playlist", id });
+            onNavigate?.();
+          }}>
+            <Artwork path={artworkPath} kind="playlist" className="sidebar-playlist-cover" />
+          </RailButton>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ProfileButton({ active, onNavigate }: { active: SectionId; onNavigate?: () => void }) {
+  const displayName = useAuthStore((s) => s.user?.name?.trim());
+  const initials = displayName?.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("").toUpperCase();
+
+  return (
+    <RailPopover
+      label="Profile menu"
+      onNavigate={onNavigate}
+      active={active === "profile" || active === "settings"}
+      icon={(
+        <span className="sidebar-profile" aria-hidden="true">
+          <span className="sidebar-avatar">{initials || <UserRound size={15} />}</span>
+          <span className="sidebar-account-name">{displayName || "Local profile"}</span>
+        </span>
+      )}
+    >
+      {(select) => (
+        <>
+          {displayName && <p className="sidebar-profile-name">{displayName}</p>}
+          <button type="button" className="sidebar-popover-item" aria-current={active === "profile" ? "page" : undefined} onClick={() => select({ page: "profile", id: "me" })}>
+            <UserRound size={16} aria-hidden="true" /> Profile
+          </button>
+          <button type="button" className="sidebar-popover-item" aria-current={active === "settings" ? "page" : undefined} onClick={() => select({ page: "settings" })}>
+            <Settings size={16} aria-hidden="true" /> Settings
+          </button>
+        </>
+      )}
+    </RailPopover>
+  );
+}
+
+export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const route = useRoute();
+  const active = route.page === "songs" || route.page === "artists" || route.page === "albums" || route.page === "artist" || route.page === "album"
+    ? "library"
+    : sectionOf(route);
 
   return (
     <aside className="app-sidebar">
-      <div className="sidebar-brand flex items-center gap-3">
-        <img src="/logo.svg" alt="" width={32} height={32} draggable={false} />
-        <span className="sidebar-wordmark">Noctane</span>
+      <div className="sidebar-identity" data-tauri-drag-region>
+        <img className="sidebar-brand" src="/artwork/moon-mark.svg" alt="Noctane" width={42} height={42} draggable={false} />
+        <span className="sidebar-wordmark" aria-hidden="true">Noctane</span>
       </div>
 
-      <nav className="flex flex-col gap-1" aria-label="Main navigation">
-        {NAV_ITEMS.map(({ id, label, icon: Icon, route }) => {
-          const isActive = active === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => navigate(route)}
-              aria-current={isActive ? "page" : undefined}
-              className="sidebar-nav-item"
-            >
-              <Icon size={18} aria-hidden="true" />
-              <span className="flex-1 min-w-0 truncate">{label}</span>
-            </button>
-          );
-        })}
+      <nav className="sidebar-nav" aria-label="Main navigation">
+        {NAV_ITEMS.map(({ id, label, icon: Icon, route: destination }) => (
+          <div className="sidebar-nav-entry" key={id} data-section={id}>
+            <RailButton label={label} aria-current={active === id ? "page" : undefined} onClick={() => {
+              navigate(destination);
+              onNavigate?.();
+            }}>
+              <Icon size={21} aria-hidden="true" />
+            </RailButton>
+            {id === "playlists" && <PlaylistShortcuts currentId={route.page === "playlist" ? route.id : undefined} onNavigate={onNavigate} />}
+          </div>
+        ))}
+        <RailButton label="Downloads" disabled title="Manual downloads are unavailable">
+          <CircleArrowDown size={21} aria-hidden="true" />
+        </RailButton>
       </nav>
 
-      <div className="sidebar-playlists flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between px-2 text-metadata font-semibold text-fg-dim">
-          <span>Playlists</span>
-          <button
-            type="button"
-            aria-label="Open playlists"
-            title="Open playlists"
-            onClick={() => navigate({ page: "playlists" })}
-            className="grid size-8 place-items-center rounded-control hover:bg-hover hover:text-fg"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
-          {playlists.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => navigate({ page: "playlists" })}
-              className="w-full truncate rounded-control px-2 py-2 text-left text-sm text-fg-faint hover:bg-hover hover:text-fg"
-            >
-              No playlists yet
-            </button>
-          ) : playlists.map((playlist) => (
-            <button
-              key={playlist.id}
-              type="button"
-              onClick={() => navigate({ page: "playlist", id: playlist.id })}
-              className="w-full truncate rounded-control px-2 py-2 text-left text-sm text-fg-dim hover:bg-hover hover:text-fg"
-            >
-              {playlist.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="sidebar-footer">
-        <button
-          type="button"
-          onClick={() => navigate({ page: "inbox" })}
-          aria-current={active === "inbox" ? "page" : undefined}
-          className="sidebar-nav-item"
-        >
-          <Inbox size={18} aria-hidden="true" />
-          <span>Inbox</span>
-        </button>
-        <div className="sidebar-account">
-          <button
-            type="button"
-            onClick={() => navigate({ page: "profile", id: "me" })}
-            aria-current={active === "profile" ? "page" : undefined}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-hover"
-          >
-            <CircleUserRound size={20} className="shrink-0 text-fg-dim" aria-hidden="true" />
-            <span className="min-w-0 truncate text-sm font-semibold text-fg">{displayName || "Profile"}</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Settings"
-            aria-current={active === "settings" ? "page" : undefined}
-            onClick={() => navigate({ page: "settings" })}
-            className="grid size-9 shrink-0 place-items-center rounded-control text-fg-dim hover:bg-selected hover:text-fg"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
+        <div className="sidebar-footer-actions">
+          <RailButton label="Inbox" aria-current={active === "inbox" ? "page" : undefined} onClick={() => {
+            navigate({ page: "inbox" });
+            onNavigate?.();
+          }}>
+            <Inbox size={19} aria-hidden="true" />
+          </RailButton>
+          <ImportButton />
         </div>
-        <ImportButton />
+        <div className="sidebar-profile-row">
+          <ProfileButton active={active} onNavigate={onNavigate} />
+          <button type="button" className="topbar-arrow" aria-label="Open settings" title="Settings" onClick={() => {
+            navigate({ page: "settings" });
+            onNavigate?.();
+          }}><Settings size={19} aria-hidden="true" /></button>
+        </div>
       </div>
     </aside>
   );

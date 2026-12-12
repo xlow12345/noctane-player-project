@@ -5,16 +5,17 @@ import { CatalogAlbumCard } from "@/components/catalog/CatalogCards";
 import { CatalogTrackList } from "@/components/catalog/CatalogTrackList";
 import { CatalogNotice } from "@/components/catalog/CatalogNotice";
 import { ExternalLink } from "@/components/catalog/ExternalLink";
-import { Artwork } from "@/components/ui/Artwork";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { MusicDetailHeader, MusicLoading, MusicSection } from "@/components/ui/MusicPage";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { CardGrid, PageScroll, SectionTitle } from "@/components/ui/Layout";
+import { PageScroll } from "@/components/ui/Layout";
 import { useCatalogQuery } from "@/hooks/useCatalogQuery";
 import { catalogQueue } from "@/playback/sources";
 import { catalogApi } from "@/services/catalogApi";
 import { detailCache } from "@/services/detailCache";
 import { errorMessage } from "@/services/libraryApi";
-import { PROVIDER_NAMES, type AlbumDetail, type CatalogAlbum, type CatalogArtist, type ArtistDetail, type ProviderId } from "@/types/catalog";
+import { PROVIDER_NAMES, type CatalogAlbum, type ArtistDetail, type ProviderId } from "@/types/catalog";
 import { pluralize } from "@/utils/format";
 import { PlaybackActions } from "./PlaybackActions";
 
@@ -160,29 +161,16 @@ function Discography({
   const knownTotal = count != null ? count : null;
 
   return (
-    <section>
-      {!hasCategories && (
-        <SectionTitle count={knownTotal ?? undefined}>Discography</SectionTitle>
-      )}
-      {!hasCategories && knownTotal != null && (
-        <div className="mb-4 text-sm text-fg-faint">
-          Showing {albums.length} of {knownTotal} releases
-        </div>
-      )}
+    <div className="music-discography">
       {sections.map((section) => (
-        <div key={section.title} className="mb-8 last:mb-0">
-          {hasCategories && <SectionTitle count={section.items.length}>{section.title}</SectionTitle>}
-          <CardGrid>
-            {section.items.map((a) => (
-              <CatalogAlbumCard key={a.key} album={a} />
-            ))}
-          </CardGrid>
-        </div>
+        <MusicSection key={section.title} title={section.title} count={hasCategories ? section.items.length : knownTotal ?? undefined}>
+          <div className="music-release-grid">
+            {section.items.map((album) => <CatalogAlbumCard key={album.key} album={album} />)}
+          </div>
+        </MusicSection>
       ))}
-      {hasCategories && knownTotal != null && (
-        <div className="pb-2 text-sm text-fg-faint">
-          Showing {albums.length} of {knownTotal} releases
-        </div>
+      {!cursor && knownTotal != null && (
+        <p className="text-sm text-fg-dim">Showing {albums.length} of {knownTotal} releases</p>
       )}
       {cursor && (
         <div className="flex items-center gap-3 py-6">
@@ -199,10 +187,10 @@ function Discography({
       )}
       {showCompletenessNote && (
         <div className="py-2 text-sm text-fg-faint">
-          Lista poate fi incompletă. Sursa nu oferă momentan o opțiune de încărcare a altor lansări.
+          The provider may have more releases and does not offer another page.
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -235,7 +223,7 @@ export function CatalogArtistView({ provider, id }: { provider: ProviderId; id: 
   }, [data, stale, loading, error, provider, id]);
 
   if (error && !data) return <ErrorNotice title="Can't open this artist" message={error} onRetry={reload} />;
-  if (!data) return loading ? <div className="p-8 text-fg-dim">Loading artist…</div> : null;
+  if (!data) return loading ? <PageScroll className="music-page"><MusicLoading label="Loading artist…" detail="artist" /></PageScroll> : null;
 
   // Cache fresh results for instant remounts.
   if (data && !stale && !loading) {
@@ -262,29 +250,31 @@ export function CatalogArtistView({ provider, id }: { provider: ProviderId; id: 
 
   const playable = catalogQueue(topTracks);
   return (
-    <PageScroll>
+    <PageScroll className="music-page">
       <CatalogNotice stale={stale} onRetry={reload} />
-      <div className="flex items-end gap-6 pb-8 pt-2">
-        <Artwork src={artist.imageUrl} kind="artist" className="h-40 w-40" />
-        <div className="min-w-0 space-y-3">
-          <div className="text-xs font-medium uppercase tracking-wide text-fg-faint">Artist</div>
-          <h1 className="truncate text-4xl font-bold">{artist.name}</h1>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fg-dim">
+      <MusicDetailHeader
+        kind="artist"
+        src={artist.imageUrl}
+        title={artist.name}
+        metadata={(
+          <>
             {artist.followers ? <span>{pluralize(artist.followers, "follower")}</span> : null}
             {releaseCountLabel ? <span>{releaseCountLabel}</span> : null}
-            <ProviderBadge provider={artist.provider} className="text-sm" />
-            <AvailabilityBadge kind={artist.playback} reason={undefined} />
-          </div>
-          <PlaybackActions tracks={playable} emptyReason="None of this artist's tracks can be played" />
-          <ExternalLink url={artist.externalUrl} label={`Open on ${PROVIDER_NAMES[artist.provider]}`} />
-        </div>
-      </div>
-
+            <ProviderBadge provider={artist.provider} />
+            <AvailabilityBadge kind={artist.playback} />
+          </>
+        )}
+        actions={(
+          <>
+            <PlaybackActions tracks={playable} emptyReason="None of this artist's tracks can be played" />
+            <ExternalLink url={artist.externalUrl} label={`Open on ${PROVIDER_NAMES[artist.provider]}`} />
+          </>
+        )}
+      />
       {topTracks.length > 0 && (
-        <section className="mb-10">
-          <SectionTitle count={topTracks.length}>Top tracks</SectionTitle>
-          <CatalogTrackList tracks={topTracks} columns={{ album: true }} numbered />
-        </section>
+        <MusicSection title="Top tracks" count={topTracks.length}>
+          <CatalogTrackList tracks={topTracks} columns={{ album: true }} numbered presentation="music" />
+        </MusicSection>
       )}
 
       {albums.length > 0 && (
@@ -301,13 +291,7 @@ export function CatalogArtistView({ provider, id }: { provider: ProviderId; id: 
       )}
 
       {topTracks.length === 0 && albums.length === 0 && (
-        <div className="flex items-center gap-3 rounded-lg bg-elevated px-4 py-6 text-fg-dim">
-          <Users className="h-5 w-5 shrink-0 text-fg-faint" />
-          <span>
-            {PROVIDER_NAMES[artist.provider]} has no public tracks or albums for this artist. It may be a profile
-            without uploaded music.
-          </span>
-        </div>
+        <EmptyState icon={Users} title="No public releases" description={`${PROVIDER_NAMES[artist.provider]} has no public tracks or albums for this artist.`} />
       )}
     </PageScroll>
   );

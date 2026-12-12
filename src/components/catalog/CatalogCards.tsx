@@ -30,7 +30,6 @@ export function CatalogArtistCard({ artist }: { artist: CatalogArtist }) {
         kind="artist"
         title={artist.name}
         subtitle={[followers, status].filter(Boolean).join(" · ") || undefined}
-        className="hover:scale-[1.02]"
       />
     </div>
   );
@@ -52,7 +51,6 @@ export function CatalogAlbumCard({ album }: { album: CatalogAlbum }) {
             {album.playback === "none" && <span className="text-fg-faint"> · Metadata only</span>}
           </>
         }
-        className="hover:scale-[1.02]"
       />
     </div>
   );
@@ -135,24 +133,71 @@ function TrackArtistCredit({ track }: { track: CatalogTrack }) {
 }
 
 /** A track as a card (used in shelves). Clicking the artwork plays it in a fresh queue. */
-export function CatalogTrackCard({ track }: { track: CatalogTrack }) {
+export function CatalogTrackCard({ track, presentation }: { track: CatalogTrack; presentation?: "home-sequence" | "home-feature" | "home-recommendation" }) {
   const playable = track.playback.kind === "full";
+  const recommendation = presentation === "home-recommendation";
   const prefetch = useYtDlpPrefetch(playable && track.provider === "youtubemusic" ? track.providerId : null);
+  const playLabel = `Play ${track.title}`;
+  const playProps = {
+    disabled: !playable,
+    onClick: () => {
+      prefetch.cancel();
+      playSingleTrack(track);
+    },
+    onFocus: (event: React.FocusEvent<HTMLButtonElement>) => prefetch.focus(event.currentTarget),
+    onBlur: prefetch.blur,
+    "aria-label": playable ? playLabel : undefined,
+    title: playable ? playLabel : (track.playback.reason ?? "Unavailable"),
+  };
+  const pointerProps = {
+    onPointerEnter: (event: React.PointerEvent) => prefetch.hover(event.pointerType),
+    onPointerLeave: prefetch.leave,
+  };
+
+  if (presentation === "home-feature") {
+    return (
+      <section className="home-feature" aria-label="Featured song" {...pointerProps}>
+        <div className="home-feature-field">
+          <div className="home-feature-art">
+            <Artwork src={track.artworkUrl} kind="track" className="home-feature-cover" />
+          </div>
+        </div>
+        <div className="home-feature-copy">
+          <p className="home-feature-kind">From your recommendations</p>
+          <h2 title={track.title}>{track.title}</h2>
+          <div className="home-feature-credit"><TrackArtistCredit track={track} /></div>
+          {track.durationMs > 0 && <p className="home-feature-source">{formatDuration(track.durationMs)}</p>}
+          <button type="button" className="home-feature-action home-feature-play app-button-motion" {...playProps}>
+            <Play size={16} fill="currentColor" aria-hidden="true" /> Play song
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (presentation === "home-sequence") {
+    return (
+      <div className="home-sequence-track" {...pointerProps}>
+        <button type="button" className="home-sequence-play" {...playProps}>
+          <Artwork src={track.artworkUrl} kind="track" className="home-sequence-cover" />
+          {playable && <span aria-hidden="true"><Play size={14} fill="currentColor" /></span>}
+        </button>
+        <div className="home-sequence-copy">
+          <p title={track.title}>{track.title}</p>
+          <span className="home-sequence-artist"><TrackArtistCredit track={track} /></span>
+          {!playable && <AvailabilityBadge kind={track.playback.kind} reason={track.playback.reason} />}
+        </div>
+        {track.durationMs > 0 && <span className="home-sequence-duration">{formatDuration(track.durationMs)}</span>}
+      </div>
+    );
+  }
 
   return (
-    <div className="catalog-track-card group min-w-0" onPointerEnter={(event) => prefetch.hover(event.pointerType)} onPointerLeave={prefetch.leave}>
+    <div className="catalog-track-card group min-w-0" {...pointerProps}>
       <button
         type="button"
-        disabled={!playable}
-        onClick={() => {
-          prefetch.cancel();
-          playSingleTrack(track);
-        }}
-        onFocus={(event) => prefetch.focus(event.currentTarget)}
-        onBlur={prefetch.blur}
-        aria-label={playable ? `Play ${track.title}` : undefined}
-        title={playable ? `Play ${track.title}` : (track.playback.reason ?? "Unavailable")}
-        className="media-card-action relative block w-full rounded-xl px-3 pt-3 text-left transition-all duration-200 hover:bg-white/5 disabled:cursor-not-allowed"
+        {...playProps}
+        className="media-card-action relative block w-full rounded-media px-3 pt-3 text-left hover:bg-hover disabled:cursor-not-allowed"
       >
         <div className="relative aspect-square">
           <Artwork src={track.artworkUrl} kind="track" className="media-card-cover h-full w-full rounded-lg shadow-lg" />
@@ -164,9 +209,10 @@ export function CatalogTrackCard({ track }: { track: CatalogTrack }) {
             </span>
           )}
         </div>
-        <div className="media-card-title mt-3 truncate font-bold text-fg">{track.title}</div>
+        {!recommendation && <div className="media-card-title mt-3 truncate font-bold text-fg">{track.title}</div>}
       </button>
       <div className="catalog-track-meta px-4 pb-3">
+        {recommendation && <p className="media-card-title" title={track.title}>{track.title}</p>}
         <div className="media-card-meta mt-1 flex min-w-0 items-center gap-2 text-xs text-fg-dim">
           <TrackArtistCredit track={track} />
         </div>
@@ -184,7 +230,7 @@ export function GenreTile({ genre }: { genre: Genre }) {
     <button
       type="button"
       onClick={() => navigate({ page: "genre", id: genre.id })}
-      className="flex h-14 items-center overflow-hidden rounded-xl bg-elevated px-4 text-left transition-all duration-200 hover:bg-white/5 hover:text-fg"
+      className="flex h-14 items-center overflow-hidden rounded-media bg-elevated px-4 text-left app-button-motion hover:bg-hover hover:text-fg"
     >
       <span className="truncate font-medium">{genre.name}</span>
     </button>

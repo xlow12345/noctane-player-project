@@ -32,7 +32,7 @@ function ControlButton({
 }
 
 /** Custom title bar: the native one is disabled in tauri.conf.json. */
-export function TitleBar({ overlay = false }: { overlay?: boolean }) {
+export function TitleBar({ overlay = false, inline = false }: { overlay?: boolean; inline?: boolean }) {
   const native = isTauri();
   const [maximized, setMaximized] = useState(false);
 
@@ -52,7 +52,7 @@ export function TitleBar({ overlay = false }: { overlay?: boolean }) {
 
   const win = native ? getCurrentWindow() : null;
   return (
-    <header className={cn("app-titlebar", overlay ? "z-[60]" : "z-10")}>
+    <header className={cn(inline ? "app-titlebar app-titlebar-inline" : "app-titlebar", overlay ? "z-[60]" : "z-10")}>
       <div data-tauri-drag-region className="flex-1" />
       {win && (
         <div className="flex">

@@ -1,7 +1,7 @@
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useNavigationStore, useRoute, type Route } from "@/store/navigationStore";
+import { ArrowLeft, ArrowRight, Bell, Search } from "lucide-react";
+import { navigate, useNavigationStore, useRoute, type Route } from "@/store/navigationStore";
 import { useScopeStore } from "@/store/scopeStore";
-import { Button } from "@/components/ui/Button";
+import { TitleBar } from "./TitleBar";
 import { openCommandPalette } from "@/components/layout/CommandPalette";
 
 /** Pages whose content can be switched between the online catalog and the local library. */
@@ -52,35 +52,37 @@ function NavArrow({
   );
 }
 
-export function TopBar() {
+export function TopBar({ onCloseNowPlaying }: { onCloseNowPlaying?: () => void }) {
   const route = useRoute();
   const canGoBack = useNavigationStore((s) => s.index > 0);
   const canGoForward = useNavigationStore((s) => s.index < s.history.length - 1);
   const { back, forward } = useNavigationStore.getState();
-  const scoped = SCOPED_PAGES.includes(route.page);
+  const scoped = !onCloseNowPlaying && SCOPED_PAGES.includes(route.page);
 
   return (
     <div className="app-topbar">
       <div className="flex gap-1" role="group" aria-label="Navigation history">
-        <NavArrow label="Back" disabled={!canGoBack} onClick={back}>
-          <ChevronLeft className="h-4 w-4" />
+        <NavArrow label="Back" disabled={!canGoBack && !onCloseNowPlaying} onClick={onCloseNowPlaying ?? back}>
+          <ArrowLeft size={20} aria-hidden="true" />
         </NavArrow>
-        <NavArrow label="Forward" disabled={!canGoForward} onClick={forward}>
-          <ChevronRight className="h-4 w-4" />
+        <NavArrow label="Forward" disabled={!canGoForward} onClick={() => { onCloseNowPlaying?.(); forward(); }}>
+          <ArrowRight size={20} aria-hidden="true" />
         </NavArrow>
       </div>
 
+      <button type="button" className="topbar-jump" aria-label="Search music or jump to a page" onClick={openCommandPalette}>
+        <Search size={21} aria-hidden="true" />
+        <span>Search for songs, artists, albums or YouTube Music…</span>
+      </button>
       {scoped && <ScopeTabs />}
-      <div className="flex-1" />
-      <Button
-        variant="ghost"
-        onClick={openCommandPalette}
-        className="topbar-jump"
-      >
-        <Search className="size-4" aria-hidden="true" />
-        <span>Jump to…</span>
-        <kbd className="jump-shortcut" aria-hidden="true">Ctrl K</kbd>
-      </Button>
+      <div className="topbar-drag" data-tauri-drag-region />
+      <button type="button" className="topbar-arrow topbar-inbox" aria-label="Notifications and inbox" title="Inbox" onClick={() => {
+        onCloseNowPlaying?.();
+        navigate({ page: "inbox" });
+      }}>
+        <Bell size={21} aria-hidden="true" />
+      </button>
+      <TitleBar inline />
     </div>
   );
 }

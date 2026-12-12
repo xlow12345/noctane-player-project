@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Command, Search } from "lucide-react";
-import { GlassPanel } from "@/components/ui/GlassPanel";
+import { Modal } from "@/components/ui/Modal";
 import { navigate, useNavigationStore, type Route } from "@/store/navigationStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { cn } from "@/utils/cn";
@@ -31,24 +31,22 @@ const PAGES: Array<[string, Route]> = [
   ["Settings", { page: "settings" }],
 ];
 
-export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => void }) {
+export function CommandPalette({ onOpenNowPlaying, onNavigate }: { onOpenNowPlaying: () => void; onNavigate?: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const hasTracks = usePlayerStore((state) => state.queue.length > 0);
 
   useEffect(() => {
     const handleOpen = () => {
       setQuery("");
       setSelected(0);
-      setOpen(true);
+      if (!document.querySelector("dialog.app-modal[open]:not(.command-palette)")) setOpen(true);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         handleOpen();
-      } else if (event.key === "Escape") {
-        setOpen(false);
       }
     };
 
@@ -60,19 +58,15 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
     };
   }, []);
 
-  useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
-
   const items = useMemo<CommandItem[]>(() => {
     const next: CommandItem[] = PAGES.map(([label, route]) => ({
       label,
       category: "Page",
-      action: () => navigate(route),
+      action: () => { navigate(route); onNavigate?.(); },
     }));
 
     const player = usePlayerStore.getState();
-    if (player.queue.length > 0) {
+    if (hasTracks) {
       next.push(
         { label: "Play / Pause", category: "Action", action: player.toggle },
         { label: "Next track", category: "Action", action: player.next },
@@ -91,6 +85,7 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
         action: () => {
           useNavigationStore.getState().setQuery(searchQuery);
           useNavigationStore.getState().navigate({ page: "search" }, { keepQuery: true });
+          onNavigate?.();
         },
       });
     }
@@ -99,7 +94,7 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
     return next
       .filter((item) => !normalizedQuery || item.label.toLocaleLowerCase().includes(normalizedQuery))
       .slice(0, 9);
-  }, [onOpenNowPlaying, query]);
+  }, [onOpenNowPlaying, onNavigate, query, hasTracks]);
 
   useEffect(() => {
     if (selected >= items.length) setSelected(0);
@@ -107,14 +102,13 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
 
   if (!open) return null;
 
-  const runSelected = () => {
-    const item = items[selected];
+  const runItem = (item: CommandItem | undefined, closeNow: () => void) => {
     if (!item) return;
-    setOpen(false);
+    closeNow();
     item.action();
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, closeNow: () => void) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setSelected((current) => (items.length ? (current + 1) % items.length : 0));
@@ -123,23 +117,17 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
       setSelected((current) => (items.length ? (current - 1 + items.length) % items.length : 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      runSelected();
+      runItem(items[selected], closeNow);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-scrim px-4 pt-[min(110px,12vh)]"
-      onMouseDown={(event) => event.target === event.currentTarget && setOpen(false)}
-    >
-      <div role="dialog" aria-modal="true" aria-label="Jump to" className="w-full max-w-[580px]">
-        <GlassPanel strong
-          className="rounded-dialog bg-elevated p-3 shadow-dialog"
-        >
+    <Modal label="Jump to" className="command-palette" onClose={() => setOpen(false)}>
+      {(_dismiss, closeNow) => <div className="command-palette-body">
         <label className="relative block">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint" />
           <input
-            ref={inputRef}
+            data-initial-focus
             role="combobox"
             aria-label="Find a page or action"
             aria-expanded="true"
@@ -150,11 +138,11 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
               setQuery(event.target.value);
               setSelected(0);
             }}
-            onKeyDown={handleKeyDown}
+            onKeyDown={(event) => handleKeyDown(event, closeNow)}
             placeholder="Find a page or action…"
             autoComplete="off"
             spellCheck={false}
-            className="h-12 w-full rounded-control border border-control bg-app pl-11 pr-4 text-[15px] text-fg"
+            className="app-input h-12 w-full pl-11 pr-4 text-[15px]"
             style={{ userSelect: "text" }}
           />
         </label>
@@ -169,10 +157,8 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
                 role="option"
                 aria-selected={index === selected}
                 onMouseEnter={() => setSelected(index)}
-                onClick={() => {
-                  setOpen(false);
-                  item.action();
-                }}
+                tabIndex={-1}
+                onClick={() => runItem(item, closeNow)}
                 className={cn(
                   "flex h-11 w-full items-center gap-3 rounded-control px-3 text-left text-sm text-fg-dim transition-colors duration-(--motion-feedback)",
                   index === selected ? "bg-selected text-fg" : "hover:bg-hover hover:text-fg",
@@ -193,8 +179,7 @@ export function CommandPalette({ onOpenNowPlaying }: { onOpenNowPlaying: () => v
           <kbd className="ml-auto rounded border border-line px-1.5 py-0.5">Esc</kbd>
           <span>to close</span>
         </div>
-        </GlassPanel>
-      </div>
-    </div>
+      </div>}
+    </Modal>
   );
 }

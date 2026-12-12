@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="moon" x2="0.72" y2="1">
+      <stop stop-color="#f0caff"/>
+      <stop offset="1" stop-color="#b66be9"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#moon)" d="M23 3a21 21 0 1 0 21.3 29.7A17.8 17.8 0 0 1 23 3Z"/>
+</svg>

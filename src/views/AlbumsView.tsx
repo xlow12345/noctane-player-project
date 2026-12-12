@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { matchesText } from "@/library/search";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useNavigationStore } from "@/store/navigationStore";
+import { pluralize } from "@/utils/format";
 import { EmptyLibrary, LibraryGate } from "./LibraryGate";
 
 export function AlbumsView() {
@@ -37,7 +38,11 @@ function AlbumsContent() {
     return <EmptyState icon={Disc3} title="No matching albums" description={`Nothing matches “${query}”.`} />;
   }
   return (
-    <PageScroll>
+    <PageScroll className="browse-page">
+      <header className="browse-heading">
+        <h1 className="app-page-heading">Albums</h1>
+        <p>{pluralize(visible.length, "album")}</p>
+      </header>
       <CardGrid>
         {visible.map((album) => (
           <AlbumCard key={album.id} album={album} />
